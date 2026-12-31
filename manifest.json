@@ -1,0 +1,25 @@
+{
+ "id": "./",
+ "name": "My Dream Life",
+ "short_name": "My Dream Life",
+ "description": "3D village life game",
+ "start_url": "./index.html",
+ "scope": "./",
+ "display": "fullscreen",
+ "orientation": "portrait",
+ "background_color": "#123b2c",
+ "theme_color": "#123b2c",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  }
+ ]
+}

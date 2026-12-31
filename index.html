@@ -1,0 +1,832 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>My Dream Life</title>
+<meta name="claude:search" content="My Dream Life is a small 3D mobile demo game set in a Bangladeshi village. The player parachutes from a helicopter, walks around, does jobs for villagers and buys a house.">
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--card:#fffdf4;--ink:#123b2c;--go:#c8243a;color-scheme:light dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root{--card:#14251f;--ink:#eaf5ee}}
+html,body{margin:0;height:100%;overflow:hidden;background:#9fd4ee;font-family:'Hind Siliguri',sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{display:block}
+.box{position:fixed;background:var(--card);color:var(--ink);border-radius:12px;padding:8px 14px}
+#top{top:calc(8px + env(safe-area-inset-top,0px));left:8px;right:8px;display:flex;justify-content:space-between;gap:10px}
+#btns{position:fixed;right:12px;bottom:calc(160px + env(safe-area-inset-bottom,0px));display:grid;gap:10px}
+#talk{left:12px;right:12px;top:calc(64px + env(safe-area-inset-top,0px));text-align:center;display:none}
+button{font:700 18px 'Hind Siliguri',sans-serif;background:var(--go);color:#fff;border:0;border-radius:10px;padding:10px 22px}
+#joy{position:fixed;left:20px;bottom:calc(24px + env(safe-area-inset-bottom,0px));width:110px;height:110px;border-radius:50%;background:#0004;border:2px solid #fff}
+#knob{position:absolute;left:33px;top:33px;width:44px;height:44px;border-radius:50%;background:#fff}
+#act{position:fixed;left:50%;transform:translateX(-50%);white-space:nowrap;bottom:calc(160px + env(safe-area-inset-bottom,0px))}
+#map{position:fixed;right:12px;bottom:calc(24px + env(safe-area-inset-bottom,0px));width:120px;height:120px;border:3px solid #fff;border-radius:12px}
+#map.big{right:5vw;bottom:calc(12px + env(safe-area-inset-bottom,0px));width:90vw;height:90vw;max-width:50vh;max-height:50vh;z-index:5}
+#talk{z-index:10;max-height:40vh;overflow-y:auto}
+</style>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#123b2c">
+</head>
+<body>
+<div class="box" id="top"><b id="money"></b><span id="goal"></span></div>
+<div class="box" id="talk"><p id="say"></p><button id="yes"></button></div>
+<div id="joy"><div id="knob"></div></div>
+<div id="btns"><button id="run">দৌড়</button><button id="jump">লাফ</button></div>
+<button id="act">খেলা শুরু</button>
+<canvas id="map" width="420" height="420" aria-label="ম্যাপ, বড় করতে চাপুন"></canvas>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const S=new THREE.Scene();S.background=new THREE.Color(0x9fd4ee);S.fog=new THREE.Fog(0x9fd4ee,60,160);
+const cam=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,300);
+const R=new THREE.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.setSize(innerWidth,innerHeight);document.body.prepend(R.domElement);
+onresize=()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();R.setSize(innerWidth,innerHeight)};
+S.add(new THREE.HemisphereLight(0xffffff,0x557744,.9));const sun=new THREE.DirectionalLight(0xffffff,.5);sun.position.set(20,40,10);S.add(sun);
+function add(geo,color,x,y,z,p=S){const m=new THREE.Mesh(geo,new THREE.MeshLambertMaterial({color}));m.position.set(x,y,z);p.add(m);return m}
+const box=(w,h,d,c,x,y,z,p)=>add(new THREE.BoxGeometry(w,h,d),c,x,y,z,p);
+const ball=(r,c,x,y,z,p)=>add(new THREE.SphereGeometry(r,12,10),c,x,y,z,p);
+box(200,1,200,0x4f9d45,0,-.5,0);box(14,.1,200,0x3b8fc4,34,.05,0);box(16,.3,6,0x8a5a32,34,.2,0);
+box(6,.12,100,0xb58a5a,0,.06,0);box(70,.12,5,0xb58a5a,-5,.07,-8);
+const walls=[];function house(x,z,c,shop){walls.push([x,z,3.7,3.2]);const g=new THREE.Group();g.position.set(x,0,z);S.add(g);
+ box(7,3.4,6,c,0,1.7,0,g);const r=add(new THREE.ConeGeometry(5.6,2.4,4),0x8f9aa3,0,4.6,0,g);r.rotation.y=Math.PI/4;
+ const f=x<0?3.55:-3.55;box(.2,2.2,1.4,0x5b3a21,f,1.1,0,g);box(.2,1,1,0x223a55,f,2,2,g);box(.2,1,1,0x223a55,f,2,-2,g);
+ if(shop)box(1.6,.2,6.4,0xd7263d,f*1.2,2.8,0,g);return g}
+[[-11,12,0xf2d9a0],[-11,28,0x9fc7b0],[11,18,0xe8a98c,1],[11,6,0xf0e2b6,1],[-13,-22,0xc9d6ea],[12,-24,0xf2d9a0],[11,-38,0x9fc7b0,1]].forEach(h=>house(...h));
+const hills=[[-48,-35,18,12],[-28,-62,12,8],[55,35,15,11],[56,-45,13,9]],beel=[-42,42,13];
+hills.forEach(([x,z,r,h])=>add(new THREE.ConeGeometry(r,h,24),0x6f8f3a,x,h/2,z));
+add(new THREE.CylinderGeometry(beel[2],beel[2],.1,32),0x4aa3c9,beel[0],.08,beel[1]);
+box(96,.1,4,0x4aa3c9,-22,.09,-52);
+const ground=(x,z)=>Math.max(0,...hills.map(([a,b,r,h],i)=>Math.min(i?99:7,h*(1-Math.hypot(x-a,z-b)/r))));
+for(let i=0;i<60;i++){const x=(i%2?1:-1)*(19+(i*37)%50),z=(i*53)%140-70;if(Math.abs(x-34)<9||ground(x,z)>0||Math.hypot(x-beel[0],z-beel[1])<beel[2]+2||Math.abs(z+52)<4)continue;
+ walls.push([x,z,.7,.7]);add(new THREE.CylinderGeometry(.3,.45,4,6),0x7a5230,x,2,z);ball(2+i%3*.4,0x2f7d32,x,5,z)}
+const folk=[];function person(shirt,x,z,full=true){const g=new THREE.Group(),K=0xb97a56,H=0x1c1410;g.position.set(x,0,z);S.add(g);g.legs=[];g.arms=[];folk.push(g);
+ const limb=(x,y,list)=>{const l=new THREE.Group();l.position.set(x,y,0);g.add(l);list.push(l);return l};
+ const cyl=(a,b,h,c,y,p)=>add(new THREE.CylinderGeometry(a,b,h,8),c,0,y,0,p);
+ [-.2,.2].forEach(s=>{const l=limb(s,1,g.legs);cyl(.16,.11,.9,0x27364d,-.45,l);box(.24,.14,.45,0x222222,0,-.93,.1,l)});
+ cyl(.42,.32,.95,shirt,1.45,g).scale.z=.6;cyl(.11,.11,.2,K,1.98,g);
+ [-.52,.52].forEach(s=>{const a=limb(s,1.85,g.arms);cyl(.13,.1,.45,shirt,-.22,a);cyl(.09,.07,.4,K,-.62,a);ball(.1,K,0,-.86,0,a);
+  if(full)[-.06,0,.06].forEach(f=>{box(.04,.14,.05,K,f,-.99,.02,a);box(.03,.04,.01,0xf3c7bd,f,-1.04,.05,a)})});
+ ball(.3,K,0,2.3,0,g);
+ [-.11,.11].forEach(s=>{ball(.06,0xffffff,s,2.34,.26,g);ball(.03,H,s,2.34,.315,g);box(.13,.03,.03,H,s,2.43,.28,g);ball(.07,K,s*2.7,2.3,0,g)});
+ ball(.05,0xa66a48,0,2.26,.31,g);box(.14,.04,.03,0x8c2f2f,0,2.16,.28,g);
+ add(new THREE.SphereGeometry(.33,12,8,0,Math.PI*2,0,Math.PI*.45),H,0,2.33,-.02,g).rotation.x=-.4;ball(.25,H,0,2.33,-.12,g);return g}
+const me=person(0x006a4e,0,40);me.visible=false;
+const chute=add(new THREE.SphereGeometry(2.4,16,8,0,Math.PI*2,0,Math.PI/2),0xd7263d,0,3.6,0,me);chute.visible=false;
+const heli=new THREE.Group();S.add(heli);heli.position.set(-60,32,40);
+ball(2,0x2e6b4f,0,0,0,heli).scale.set(1,.9,1.6);box(.5,.5,5,0x2e6b4f,0,.3,-4.5,heli);const rotor=box(10,.1,.5,0x222222,0,2,0,heli);
+const jobs=[
+ {n:"রহিম চাচা",at:[-5,20],to:[11,-8],pay:150,t:"বাবা, এই চালের বস্তাটা বাজারে পৌঁছে দাও। ১৫০ টাকা দেব।"},
+ {n:"করিম দোকানদার",at:[6,7],to:[-20,-8],pay:200,t:"ভাই, এই মালটা ওই বাড়িতে দিয়ে আসেন। ২০০ টাকা পাবেন।"},
+ {n:"সালমা আপা",at:[-6,-14],to:[24,-8],pay:200,t:"নদীর ঘাটে আমার ঝুড়িটা দিয়ে আসবেন? ২০০ টাকা দেব।"}];
+jobs.forEach((j,i)=>{j.p=person([0xf4f4f4,0x3457a6,0xd0477a][i],...j.at);j.mark=ball(.35,0xffd21f,0,3.3,0,j.p)});
+const target=add(new THREE.CylinderGeometry(1.5,1.5,8,20,1,true),0xe0162b,0,4,0);target.material.transparent=true;target.material.opacity=.45;target.material.side=THREE.DoubleSide;target.visible=false;
+let state="menu",money=0,job=null,near=null,owned=false,yaw=0,jx=0,jy=0,walk=0,ac,quiet=0;
+function beep(f){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.value=.08;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+.15)}
+function speak(t){try{const u=new SpeechSynthesisUtterance(t);u.lang="bn-BD";speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
+function hud(msg){$("money").textContent="৳ "+money;$("goal").textContent=msg}
+function talk(text,label,fn){$("talk").style.display="block";$("say").textContent=text;$("yes").textContent=label;$("yes").onclick=()=>{$("talk").style.display="none";quiet=Date.now()+2500;fn()}}
+hud("My Dream Life");
+$("act").onclick=()=>{
+ if(state=="menu"){try{ac=new(window.AudioContext||window.webkitAudioContext)()}catch(e){}state="fly";$("act").style.display="none";hud("হেলিকপ্টার আসছে…")}
+ else if(state=="ready"){state="fall";me.position.copy(heli.position);me.visible=chute.visible=true;$("act").style.display="none";hud("জয়স্টিক দিয়ে দিক ঠিক করুন");beep(300)}};
+const joy=$("joy");let jid=null,lid=null,lx=0;
+function stick(e){const r=joy.getBoundingClientRect();let x=(e.clientX-r.left-55)/45,y=(e.clientY-r.top-55)/45;const l=Math.max(1,Math.hypot(x,y));jx=x/l;jy=y/l;$("knob").style.transform=`translate(${jx*35}px,${jy*35}px)`}
+joy.onpointerdown=e=>{jid=e.pointerId;stick(e)};
+let pitch=.5,zoom=13,h=0,vy=0,fast=false;const touch=new Map();
+$("run").onclick=()=>{fast=!fast;$("run").textContent=fast?"হাঁটা":"দৌড়"};
+$("jump").onclick=()=>{if(state=="walk"&&h==0){vy=8;beep(420)}};
+R.domElement.onpointerdown=e=>touch.set(e.pointerId,[e.clientX,e.clientY]);
+onpointermove=e=>{if(e.pointerId===jid)return stick(e);const a=touch.get(e.pointerId);if(!a)return;const x=e.clientX,y=e.clientY,o=[...touch].find(t=>t[0]!==e.pointerId);
+ if(o){const [ox,oy]=o[1];zoom=Math.max(4,Math.min(45,zoom*Math.hypot(a[0]-ox,a[1]-oy)/Math.max(20,Math.hypot(x-ox,y-oy))))}
+ else{yaw-=(x-a[0])*.008;pitch=Math.max(.03,Math.min(1.5,pitch+(y-a[1])*.006))}
+ touch.set(e.pointerId,[x,y])};
+onpointerup=onpointercancel=e=>{touch.delete(e.pointerId);if(e.pointerId===jid){jid=null;jx=jy=0;$("knob").style.transform=""}};
+const dist=(x,z)=>Math.hypot(me.position.x-x,me.position.z-z);
+let last=0,home="",atShop=false;
+const map=$("map"),m=map.getContext("2d");map.onclick=()=>map.classList.toggle("big");
+function drawMap(){const P=v=>(v+90)*7/3;
+ const dot=(x,z,r,c)=>{m.fillStyle=c;m.beginPath();m.arc(P(x),P(z),r*7/3,0,7);m.fill()};
+ const rect=(x,z,w,d,c)=>{m.fillStyle=c;m.fillRect(P(x-w/2),P(z-d/2),w*7/3,d*7/3)};
+ const name=(t,x,z)=>{m.fillStyle="#fff";m.font="700 22px sans-serif";m.textAlign="center";m.fillText(t,P(x),P(z))};
+ rect(0,0,180,180,"#4f9d45");hills.forEach(h=>{dot(h[0],h[1],h[2],"#7d8f3a");dot(h[0],h[1],h[2]/2,"#a39a55")});
+ rect(34,0,14,180,"#3b8fc4");rect(-22,-52,96,4,"#4aa3c9");dot(...beel,"#4aa3c9");rect(34,0,16,6,"#8a5a32");
+ rect(0,4,8,108,"#d8b47c");rect(0,66,180,2,"#333333");rect(-5,-8,70,8,"#d8b47c");
+ [[-11,12],[-11,28],[11,18],[11,6],[-13,-22],[12,-24],[11,-38],[-78,-20],[-78,10],[-78,40],[-20,80],[5,80],[75,0]].forEach(h=>rect(h[0],h[1],6,6,"#f3ead8"));
+ name("নদী",34,-30);name("খাল",-5,-55);name("বিল",...beel.slice(0,2));name("পাহাড়",-48,-35);name("বাজার",12,-14);rect(-12,4,7,6,"#2f6fdb");name("বাড়ির দোকান",-22,4);if(pend)dot(...pend,3.5,"#e0162b");if(homeAt){rect(...homeAt,9,9,"#ffd21f");name(home,homeAt[0],homeAt[1]+11)}
+ jobs.forEach(j=>{if(!j.done){const cur=!job&&j===jobs.find(k=>!k.done);dot(...j.at,cur?3.5:1.6,cur?"#ffd21f":"#ffffff");if(cur)name("কাজ আছে",j.at[0],j.at[1]-5)}});if(job){m.strokeStyle="#e0162b";m.lineWidth=.01;m.beginPath();m.moveTo(P(me.position.x),P(me.position.z));m.lineTo(P(job.to[0]),P(job.to[1]));m.stroke();dot(...job.to,3.5,"#e0162b")}
+ const p=me.visible?me.position:heli.position;dot(p.x,p.z,3,"#fff");dot(p.x,p.z,2,"#e0162b")}
+function loop(t){requestAnimationFrame(loop);const dt=Math.min((t-last)/1000,.05);last=t;rotor.rotation.y+=25*dt;
+ if(state=="fly"){heli.position.x+=18*dt;if(heli.position.x>=0){state="ready";$("act").textContent="লাফ দিন";$("act").style.display="";hud("লাফ দেওয়ার জন্য প্রস্তুত")}}
+ if(state=="fall"||state=="walk"){const s=(state=="fall"?9:inWater(me.position.x,me.position.z)?3.5:fast?13:6)*dt,ay=fast&&state=="walk"&&jid===null?-1:jy,dx=(jx*Math.cos(yaw)+ay*Math.sin(yaw))*s,dz=(ay*Math.cos(yaw)-jx*Math.sin(yaw))*s;
+  const lim=v=>Math.max(-90,Math.min(90,v)),free=(x,z)=>state!="walk"||(onRoad(x,z)||!onRoad(me.position.x,me.position.z)||offRoad())&&!carHit(x,z)&&!blocked(x,z)&&!folk.some(p=>{const d=Math.hypot(p.position.x-x,p.position.z-z);return p!==me&&p.parent===S&&d<.8&&d<dist(p.position.x,p.position.z)}),nx=lim(me.position.x+dx);if(free(nx,me.position.z))me.position.x=nx;const nz=lim(me.position.z+dz);if(free(me.position.x,nz))me.position.z=nz;
+  if(dx||dz){me.rotation.y=Math.atan2(dx,dz);walk+=dt*10}
+  swing(me,state=="walk"&&(dx||dz)?walk*(fast?1.5:1):0)}
+ if(state=="fall"){heli.position.x+=12*dt;me.position.y-=7*dt;const g=ground(me.position.x,me.position.z);if(me.position.y<=g){me.position.y=g;state="walk";chute.visible=false;beep(160);while(blocked(me.position.x,me.position.z))me.position.x+=me.position.x>0?-.5:.5;hud("হলুদ বল মাথায় থাকা মানুষের কাছে যান");talk("১ হাজার টাকা দিয়ে বাড়ি কিনুন! কাজ করে টাকা জমান, তারপর বাড়ির দোকানে যান।","ঠিক আছে",()=>{})}}
+ if(state=="walk"){vy-=22*dt;h=Math.max(0,h+vy*dt);if(!h)vy=0;me.position.y=ground(me.position.x,me.position.z)+h;
+  if(job&&dist(...job.to)<2){job.done=true;drop(job);money+=job.pay;job=null;target.visible=false;beep(880);speak("ধন্যবাদ। এই নিন আপনার টাকা।");
+   hud(money>=1000&&!owned?"এবার বাড়ির দোকানে যান!":"কাজ শেষ! আরেকটা কাজ নিন")}
+  const n=job?null:jobs.find(j=>j===jobs.find(k=>!k.done)&&!j.go&&dist(...j.at)<3)||null;
+  if(n!==near){near=n;if(n&&Date.now()>quiet){speak(n.t);beep(520);talk(n.n+": "+n.t,"কাজটা নিলাম",()=>{if(carry||things.some(t=>!t.food&&!t.set)){hud("আগে আসবাবটা ঘরে সেট করুন");return}job=n;target.position.set(n.to[0],4,n.to[1]);target.visible=true;hud("হলুদ আলোর জায়গায় যান")})}else $("talk").style.display="none"}
+  shop()
+  jobs.forEach(j=>j.mark.visible=!job&&j===jobs.find(k=>!k.done))}
+ const p=state=="menu"||state=="fly"||state=="ready"?heli.position:me.position;
+ const c=Math.cos(pitch)*zoom;cam.position.set(p.x+Math.sin(yaw)*c,p.y+1.5+Math.sin(pitch)*zoom,p.z+Math.cos(yaw)*c);cam.lookAt(p.x,p.y+1.5,p.z);tick(dt);R.render(S,cam);drawMap()}
+function swing(p,w){const a=w?Math.sin(w)*.7:0;p.legs[0].rotation.x=a;p.legs[1].rotation.x=-a;p.arms[0].rotation.x=-a;p.arms[1].rotation.x=a}
+const load=[0,1,2].map(()=>{const g=new THREE.Group();me.add(g);return g});
+ball(.5,0xd9c49a,0,1.75,-.55,load[0]).scale.set(1,1.3,.8);box(.25,.2,.25,0x9c8358,0,2.45,-.55,load[0]);
+box(.9,.7,.6,0xa9743f,0,1.6,-.6,load[1]);
+add(new THREE.CylinderGeometry(.55,.35,.45,12),0xc99a4b,0,1.6,-.7,load[2]);[-.2,.2].forEach(s=>ball(.2,0xd7263d,s,1.9,-.7,load[2]));
+[[-6,21.5],[-6.8,20.5]].forEach(([x,z])=>ball(.6,0xd9c49a,x,.6,z).scale.y=1.2);
+for(let i=0;i<6;i++){const x=2+i%3*6,z=i<3?-13:-18;box(3,.9,1.6,0x8a5a32,x,.45,z);box(3.4,.15,2.2,i%2?0xd7263d:0x1f7a8c,x,3.2,z);[-1.5,1.5].forEach(s=>box(.12,3.2,.12,0x5b3a21,x+s,1.6,z-.8));
+ for(let k=0;k<5;k++){const f=ball(.2,i<3?0xc3d3de:[0x5da130,0xe0662b,0x7b3f98][i-3],x-1+k*.5,1.05,z);if(i<3)f.scale.set(.7,.5,2.4)}
+ person(0xe8b04b,x,z-1.6,false)}
+const spot=()=>[Math.random()*24-4,Math.random()*6-11];
+const crowd=[...Array(14)].map((_,i)=>{const p=person([0xffffff,0xd0477a,0x3457a6,0xf08a24,0x6a4c93][i%5],...spot(),false);p.go=spot();return p});
+const calls=["তাজা ইলিশ! তাজা ইলিশ!","রুই মাছ নিয়ে যান, সস্তায় দিচ্ছি!","শাক সবজি, টাটকা শাক সবজি!","ও ভাই, দাম একটু কমান!"];
+const arrow=add(new THREE.ConeGeometry(.45,1.4,8),0xe0162b,0,0,0);arrow.visible=false;
+let next=0,clock=0;
+function tick(dt){clock+=dt;
+ crowd.forEach((p,i)=>{const dx=p.go[0]-p.position.x,dz=p.go[1]-p.position.z,d=Math.hypot(dx,dz);if(d<.5){p.go=spot();if(p.bag)p.bag.visible=!p.bag.visible;return}p.position.x+=dx/d*2*dt;p.position.z+=dz/d*2*dt;p.rotation.y=Math.atan2(dx,dz);swing(p,clock*7+i)});
+ load.forEach((g,i)=>g.visible=job===jobs[i]);
+ living(dt);arrow.visible=!!job;if(job){const a=Math.atan2(job.to[0]-me.position.x,job.to[1]-me.position.z);arrow.position.set(me.position.x+Math.sin(a)*2,me.position.y+3.2,me.position.z+Math.cos(a)*2);arrow.rotation.set(Math.PI/2,a,0,"YXZ");$("goal").textContent="লাল চিহ্নের দিকে যান: "+Math.round(dist(...job.to))+" মিটার"}
+ if(state=="walk"&&clock>next&&dist(-16,57)<18&&$("talk").style.display!="block"){next=clock+3;[180,230,300].forEach((f,i)=>setTimeout(()=>beep(f),i*120));try{if(!speechSynthesis.speaking)speak(calls[Math.random()*4|0])}catch(e){}}}
+function blocked(x,z){return walls.some(([a,b,w,d])=>Math.abs(x-a)<w&&Math.abs(z-b)<d)}
+for(let i=0;i<6;i++)walls.push([2+i%3*6,i<3?-13:-18,1.8,1]);
+house(-12,4,0x2f6fdb,1);ball(.6,0x2f6fdb,-8,4.6,4);
+$("run").onclick=()=>{fast=!fast;$("run").textContent=fast?"থামুন":"দৌড়"};
+function shop(){const here=dist(-7,4)<2.5;if(here&&!atShop&&!owned){fast=false;$("run").textContent="দৌড়";
+ if(money<1000)talk("বাড়ির দোকান: জায়গাসহ বাড়ি ১০০০ টাকা। আপনার আরও "+(1000-money)+" টাকা লাগবে।","ঠিক আছে",()=>{});
+ else{talk("বাড়ির নাম লিখুন:","১০০০ টাকায় কিনুন",()=>{home=$("hname").value.trim()||"আমার বাড়ি";owned=true;money-=1000;chooseHome()});
+ const i=document.createElement("input");i.id="hname";i.maxLength=20;i.placeholder="যেমন: শান্তি নীড়";i.style.cssText="display:block;width:90%;margin:8px auto;font-size:18px;padding:6px;user-select:text;-webkit-user-select:text";$("say").appendChild(i)}}
+ atShop=here}
+function inWater(x,z){return(x>27&&x<41&&Math.abs(z)>3)||Math.hypot(x-beel[0],z-beel[1])<beel[2]||(Math.abs(z+52)<2&&x<26&&x>-70&&ground(x,z)==0)}
+const waters=[[new THREE.PlaneGeometry(14,200,14,200),34,0],[new THREE.RingGeometry(.01,13,40,10),...[beel[0],beel[1]]],[new THREE.PlaneGeometry(96,4,96,4),-22,-52]].map(([g,x,z])=>{g.rotateX(-Math.PI/2);const w=new THREE.Mesh(g,new THREE.MeshPhongMaterial({color:0x1f6f9f,specular:0xffffff,shininess:80,transparent:true,opacity:.82,flatShading:true}));w.position.set(x,.22,z);S.add(w);return w});
+function drop(j){const c=load[jobs.indexOf(j)].clone();c.visible=true;c.position.set(j.to[0]+Math.random()*2-1,-1.2,j.to[1]+1+Math.random());S.add(c);j.c=c;j.go=[-42,-30];if(jobs.every(k=>k.done))jobs.forEach(k=>k.done=false)}
+function pose(p){const w=inWater(p.position.x,p.position.z);p.rotation.order="YXZ";p.rotation.x=w?1.35:0;if(w){p.position.y=.25;p.arms[0].rotation.x=-clock*6;p.arms[1].rotation.x=-clock*6+Math.PI;p.legs[0].rotation.x=Math.sin(clock*9)*.3;p.legs[1].rotation.x=-p.legs[0].rotation.x}else if(p!==me)p.position.y=ground(p.position.x,p.position.z)}
+function living(dt){
+ waters.forEach(w=>{const a=w.geometry.attributes.position;for(let i=0;i<a.count;i++)a.setY(i,Math.sin((a.getX(i)+w.position.x)*1.4+clock*2)*.05+Math.sin((a.getZ(i)+w.position.z)*.9+clock*1.6)*.05);a.needsUpdate=true});
+ jobs.forEach(j=>{const q=j.p.position,mine=job===j,to=j.go||j.at,tx=mine?me.position.x:to[0],tz=mine?me.position.z:to[1],d=Math.hypot(tx-q.x,tz-q.z);
+  if(d>(mine?2.5:.3)){const v=Math.min(d,(mine?11:4)*dt)/d,nx=q.x+(tx-q.x)*v,nz=q.z+(tz-q.z)*v;if(j.go||!blocked(nx,q.z))q.x=nx;if(j.go||!blocked(q.x,nz))q.z=nz;if(j.go){j.c.position.copy(q);if(Math.hypot(to[0]-q.x,to[1]-q.z)<1){j.c.position.y=ground(q.x,q.z)-1.2;j.go=null}}if(mine&&d>18){q.x=me.position.x;q.z=me.position.z+1.5}j.p.rotation.y=Math.atan2(tx-q.x,tz-q.z);swing(j.p,clock*9)}else swing(j.p,0);pose(j.p)});
+ if(state=="walk")pose(me);else me.rotation.x=0}
+let pend=null,placing=false,homeAt=null,food=100,atFood=false,st=0,cargo=null;const dropped=[];
+function sign(t,x,y,z){const c=document.createElement("canvas");c.width=512;c.height=96;const g=c.getContext("2d");g.fillStyle="#fffdf4";g.fillRect(0,0,512,96);g.fillStyle="#c8243a";g.font="700 40px 'Hind Siliguri',sans-serif";g.textAlign="center";g.fillText(t,256,62,500);const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c)}));s.scale.set(8,1.5,1);s.position.set(x,y,z);S.add(s)}
+document.fonts.load("700 40px 'Hind Siliguri'","বাড়ি").finally(()=>{sign("এখানে বাড়ি ও জমি বিক্রি হয়",-8,6.6,4);sign("ওপারের আড়ত",47,5,-11)});
+house(12,36,0xf08a24,1);house(48,-14,0xc9d6ea,1);
+map.onclick=e=>{if(!placing)return map.classList.toggle("big");const r=map.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*180-90,z=(e.clientY-r.top)/r.height*180-90;
+ if([[0,0],[5,5],[-5,5],[5,-5],[-5,-5],[5,0],[-5,0],[0,5],[0,-5]].some(([a,b])=>inWater(x+a,z+b)||blocked(x+a,z+b)||ground(x+a,z+b)>0)||dist(x,z)<7){pend=null;talk("এখানে বাড়ি হবে না, খালি সবুজ জায়গায় চাপুন।","ঠিক আছে",()=>{});return}
+ pend=[x,z];talk("বাড়িটা ঠিক জায়গায় আছে। বসাতে ওকে করুন।","ওকে, বাড়ি বসান",()=>{placing=false;pend=null;homeAt=[x,z];map.classList.remove("big");buildHome(x,z);sign(home,x,7,z);beep(1040);speak("অভিনন্দন! এটা আপনার বাড়ি।")})};
+crowd.forEach(p=>p.bag=box(.45,.5,.35,0xd9c49a,.75,.85,0,p));
+function boat(z){const g=new THREE.Group();g.position.set(29,.35,z);S.add(g);box(3.6,.5,1.8,0x6b3f22,0,0,0,g);[-1,1].forEach(s=>add(new THREE.ConeGeometry(.9,1.6,4),0x6b3f22,s*2.5,0,0,g).rotation.z=-s*Math.PI/2);return g}
+const boat1=boat(-8),boat2=boat(-22),porter=person(0x2a9d8f,24,-8,false);
+const rider=person(0xd0477a,0,0,false);boat2.add(rider);rider.position.set(0,.2,0);
+function go(x,z,dt){const q=porter.position,d=Math.hypot(x-q.x,z-q.z),v=Math.min(1,6*dt/(d||1));q.x+=(x-q.x)*v;q.z+=(z-q.z)*v;porter.rotation.y=Math.atan2(x-q.x,z-q.z);swing(porter,clock*8);return d<.3}
+function trade(dt){if(!cargo){cargo=dropped.shift();if(!cargo){cargo=load[0].clone();cargo.visible=true;cargo.position.set(22,-1.2,-6);S.add(cargo)}}
+ const q=porter.position;
+ if(st==0){if(go(cargo.position.x,cargo.position.z-.6,dt))st=1}
+ else if(st==1){if(go(24,-8,dt))st=2}
+ else if(st==2){if(go(46,-8,dt)){S.remove(cargo);st=3}}
+ else if(go(24,-8,dt)){st=0;cargo=null}
+ const wet=q.x>27&&q.x<41;q.y=wet?.6:0;if(wet){boat1.position.x=q.x;swing(porter,0)}
+ if(cargo&&(st==1||st==2)){cargo.position.copy(q);cargo.rotation.y=porter.rotation.y}
+ boat2.position.x=34+Math.sin(clock*.3)*5}
+const old=living;living=dt=>{old(dt);trade(dt);if(state!="walk")return;food=Math.max(0,food-dt*.35);if(!food){fast=false;$("run").textContent="দৌড়"}
+ $("money").textContent="৳ "+money+"  শক্তি "+Math.ceil(food)+"%";
+ market(dt)};
+[["জমিলা খালা",[-6,34],[0,-30],180,"আলুর বস্তা"],["ডাক্তার সাহেব",[6,28],[-25,-8],220,"ওষুধের বাক্স"],["জেলে নবীন",[-6,2],[24,-8],250,"মাছের ঝুড়ি"],["কৃষক হাসেম",[6,-30],[0,46],300,"ধানের বস্তা"],["মাস্টার মশাই",[-6,-30],[0,30],200,"বইয়ের বাক্স"],["রিনা ভাবী",[6,44],[-15,-8],240,"ফলের ঝুড়ি"]].forEach(([n,at,to,pay,item],i)=>{const j={n,at,to,pay,t:"আমার "+item+"টা পৌঁছে দেবেন? "+pay+" টাকা দেব।"};j.p=person([0x8ecae6,0xfefae0,0x588157][i%3],...at);j.mark=ball(.35,0xffd21f,0,3.3,0,j.p);jobs.push(j);const c=load[i%3].clone();me.add(c);load.push(c)});
+const shops=[{n:"মুদি",at:[6.5,18],items:[["মুড়ি",20,25],["পাউরুটি",30,35],["দুধ",40,40]]},{n:"ফল",at:[6.5,-38],items:[["কলা",20,25],["আম",40,35],["কাঁঠাল",60,60]]},{n:"হোটেল",at:[8,36],items:[["ভাত-মাছ",50,100],["খিচুড়ি",60,100],["মিষ্টি",30,30]]},{n:"আসবাব",at:[-7,-40],furn:true,items:[["খাট",200],["টেবিল",100],["আলমারি",150]]}];
+house(-12,-40,0xb8d8ba,1);
+document.fonts.load("700 40px 'Hind Siliguri'","ম").finally(()=>shops.forEach(s=>sign(s.n+": "+s.items.map(i=>i[0]).join(", "),s.at[0]+2,4.8,s.at[1])));
+const bag=[],owns={};let door=null,sit=0,inside=false;
+function menu(t,list){talk(t,"বন্ধ করুন",()=>{});list.forEach(([l,fn])=>{const b=document.createElement("button");b.textContent=l;b.style.cssText="display:block;width:100%;margin:5px 0;background:#006a4e";b.onclick=()=>{$("talk").style.display="none";fn()};$("say").appendChild(b)})}
+function eat(v,n){food=Math.min(100,food+v);sit=3;fast=false;beep(700);hud("বসে "+n+" খাচ্ছেন")}
+function pay(p){if(money<p){hud("টাকা নেই, আগে কাজ করুন");return false}money-=p;return true}
+const things=[];
+function thing(n,dx,dz,food){const g=new THREE.Group();g.position.set(homeAt[0]+dx,.2,homeAt[1]+dz);S.add(g);things.push({n,g,food});return g}
+function furnish(n){if(n=="খাট"){const g=thing(n,-2.3,-1.8);box(2.4,.7,3.4,0x8a5a32,0,.35,0,g);box(2.2,.2,3.2,0xf4f4f4,0,.8,0,g);box(1.6,.2,.7,0xd7263d,0,1,-1.1,g)}else if(n=="টেবিল"){const g=thing(n,2.4,1);box(1.8,.15,1.2,0xa9743f,0,1,0,g);[[-.8,-.5],[.8,-.5],[-.8,.5],[.8,.5]].forEach(([a,b])=>box(.12,1,.12,0x5b3a21,a,.5,b,g))}else{const g=thing(n,2,-3);box(1.8,2.5,.8,0x5b3a21,0,1.25,0,g);box(.05,2.3,.05,0xffd21f,0,1.25,.42,g)}}
+function openShop(s){menu(s.n+"র দোকান",[...s.items.map(([n,p,v])=>[n+" "+p+" টাকা",()=>{if(s.furn){if(!homeAt)return hud("আগে বাড়ি কিনুন");if(owns[n])return hud(n+" আগেই কেনা হয়েছে");if(carry||job)return hud(carry?"আগের জিনিসটা ঘরে রাখুন":"আগে হাতের কাজটা শেষ করুন");if(pay(p)){owns[n]=true;haul(n);bring()}}else if(pay(p))menu(n,[["এখানে বসে খান",()=>eat(v,n)],["ব্যাগে নিন",()=>bag.push({n,p,v})]])}]),...(bag.length&&!s.furn?[[bag[0].n+" বেচুন",()=>{money+=Math.round(bag.shift().p*.8)}]]:[])])}
+function buildHome(x,z){const c=look[0],wall=(w,d,a,b)=>{box(w,3.2,d,c,x+a,1.6,z+b);walls.push([x+a,z+b,w/2+.35,d/2+.35])};
+ box(8,.15,8,0xb08968,x,.12,z);wall(8,.3,0,-4);wall(.3,8,-4,0);wall(.3,8,4,0);wall(2.9,.3,-2.55,4);wall(2.9,.3,2.55,4);
+ door=new THREE.Group();door.position.set(x-1.1,0,z+4);S.add(door);box(2.2,2.8,.15,0x5b3a21,1.1,1.4,0,door)}
+function market(dt){const s=shops.find(s=>dist(...s.at)<2.8)||null;if(s!==atFood){atFood=s;if(s)openShop(s)}
+ if(door){const[x,z]=homeAt;door.rotation.y=dist(x,z+4)<4?-1.7:0;const now=dist(x,z)<3;inside=now}
+ if(sit>0){sit-=dt;me.position.y-=.6;me.legs.forEach(l=>l.rotation.x=-1.5)}
+ $("money").textContent+="  ব্যাগ "+bag.length}
+function noise(d,f,v){if(!ac)return;const b=ac.createBuffer(1,ac.sampleRate*d,ac.sampleRate),a=b.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=(Math.random()*2-1)*(1-i/a.length);const s=ac.createBufferSource(),l=ac.createBiquadFilter(),g=ac.createGain();s.buffer=b;l.frequency.value=f;g.gain.value=v;s.connect(l);l.connect(g);g.connect(ac.destination);s.start()}
+function creak(){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.type="sawtooth";o.frequency.setValueAtTime(90,t);o.frequency.linearRampToValueAtTime(210,t+.5);g.gain.value=.05;o.connect(g);g.connect(ac.destination);o.start();o.stop(t+.5)}
+const hues=[0xffffff,0xe0a03a,0xd7263d],held=ball(.16,0xffffff,0,-.95,.12,me.arms[1]);held.visible=false;
+const buyers=shops.map((s,i)=>{const x=s.at[0]>0?s.at[0]+.7:s.at[0]-1,z=s.at[1]+2;box(.9,1,2,0x8a5a32,x,.5,z);walls.push([x,z,.7,1.2]);[-.6,0,.6].forEach((o,k)=>s.furn?box(.45,.3+k*.2,.4,0x5b3a21,x,1.2+k*.1,z+o):k?ball(.22,hues[k],x,1.2,z+o):add(new THREE.CylinderGeometry(.14,.18,.5,10),hues[0],x,1.25,z+o));person(0x457b9d,x,z+1.8,false);const p=person(0xbc6c25,x,z,false);p.bag=box(.45,.5,.35,0xd9c49a,.75,.85,0,p);return{p,x,z,i,side:s.at[0]>0?-1:1}});
+const arr=document.createElement("button");arr.textContent="সাজান";arr.style.cssText="position:fixed;left:12px;top:calc(64px + env(safe-area-inset-top,0px));display:none";document.body.appendChild(arr);
+const put=g=>{const c=(v,m)=>Math.max(m-2.8,Math.min(m+2.8,v));g.position.set(c(me.position.x+Math.sin(me.rotation.y)*1.6,homeAt[0]),.2,c(me.position.z+Math.cos(me.rotation.y)*1.6,homeAt[1]))};
+arr.onclick=()=>menu("ঘর সাজান",[...things.map((t,i)=>[t.n,()=>menu(t.n+" এখানে রাখা আছে",[...(t.set?[]:[["আমার সামনে আনুন",()=>put(t.g)],["ঘোরান",()=>t.g.rotation.y+=Math.PI/2],["এখানে সেট করুন",()=>{t.set=true;hud(t.n+" সেট হয়ে গেছে")}]]),...(t.food?[["খান",()=>{S.remove(t.g);things.splice(i,1);eat(t.food.v,t.n)}]]:[])])]),...bag.map((f,i)=>["ব্যাগ থেকে "+f.n+" রাখুন",()=>{bag.splice(i,1);const g=thing(f.n,0,0,f);add(new THREE.CylinderGeometry(.18,.24,.6,10),0xffffff,0,.3,0,g);put(g);hud("আপনার "+f.n+" এখানে রাখা আছে")}])]);
+let stepT=0,roofed=false,open=false;
+const older=living;living=dt=>{older(dt);stepT-=dt;
+ if(stepT<0){if(state=="fly"||state=="fall"){noise(.09,220,.7);stepT=.11}else if(state=="walk"&&!h&&!sit&&(jx||jy||fast)){noise(.09,inWater(me.position.x,me.position.z)?1500:450,.35);stepT=fast?.28:.45}}
+ buyers.forEach(b=>{const w=Math.sin(clock*.5+b.i*2),q=b.p.position;q.set(b.x+b.side*(1.1+(1-Math.max(-.5,w))*2),0,b.z);const to=Math.cos(clock*.5+b.i*2)>0;b.p.rotation.y=(to?-b.side:b.side)*Math.PI/2;b.p.bag.visible=!to;swing(b.p,w<.9?clock*5:0)});
+ held.visible=sit>0;if(sit>0){me.arms[1].rotation.x=-1.9+Math.sin(clock*7)*.4;if(Math.random()<dt*4)noise(.08,900,.2)}
+ let inRoom=false;if(homeAt){const[x,z]=homeAt,dx=me.position.x-x,dz=me.position.z-z;
+  if(!roofed){roofed=true;roofFor(x,z)}
+  const o=Math.hypot(dx,dz-4)<4;if(o!==open){open=o;creak()}
+  inRoom=Math.abs(dx)<3.9&&Math.abs(dz)<3.9;
+  if(inRoom){const c=v=>Math.max(-3.5,Math.min(3.5,v));cam.position.set(x+c(dx+Math.sin(yaw)*3.2),2.9,z+c(dz+Math.cos(yaw)*3.2));cam.lookAt(me.position.x,1.3,me.position.z)}}
+ arr.style.display=inRoom?"":"none";const f=inRoom?85:65;if(cam.fov!=f){cam.fov=f;cam.updateProjectionMatrix()}};
+const hill={n:"পাহাড়ি বাজার",at:[-42,-27],items:[["আনারস",40,40],["মধু",80,30],["চা",20,15]]};shops.push(hill);
+[[-46,-30],[-38,-28],[-42,-36]].forEach(([x,z],i)=>{const y=ground(x,z);box(3,1,1.6,0x8a5a32,x,y+.4,z);box(3.4,.15,2.2,0x006a4e,x,y+3,z);[-1.4,1.4].forEach(s=>box(.12,3,.12,0x5b3a21,x+s,y+1.5,z-.8));[-.8,0,.8].forEach(o=>ball(.25,[0xe0a03a,0x5da130,0xd7263d][i],x+o,y+1.1,z));person(0xe9c46a,x,z-1.6,false).position.y=ground(x,z-1.6);walls.push([x,z,1.7,1])});
+document.fonts.load("700 40px 'Hind Siliguri'","প").finally(()=>sign("পাহাড়ি বাজার: আনারস, মধু, চা",-42,16,-30));
+const bulbs=new THREE.MeshBasicMaterial({color:0x777766});
+for(let z=-44;z<=48;z+=13){if(Math.abs(z+8)<4)continue;box(.25,6,.25,0x666666,3.6,3,z);box(1.2,.1,.1,0x666666,3.1,5.8,z);ball(.22,0,2.6,5.6,z).material=bulbs;walls.push([3.6,z,.4,.4])}
+[5.9,5.5].forEach(y=>box(.04,.04,92,0x222222,3.6,y,2));
+const day=new THREE.Color(0x9fd4ee),night=new THREE.Color(0x0d1b33),hemi=S.children.find(o=>o.isHemisphereLight);
+const oldest=living;living=dt=>{oldest(dt);const n=0;S.background.copy(day).lerp(night,n);S.fog.color.copy(S.background);hemi.intensity=.9-n*.55;sun.intensity=.5*(1-n);bulbs.color.set(0xfff2a8)};
+let carry=null,honkAt=0;
+function haul(n){const g=new THREE.Group(),heavy=n!="টেবিল";
+ if(heavy){box(1.8,.2,2.8,0x1f7a8c,0,.8,0,g);[-1,1].forEach(s=>add(new THREE.TorusGeometry(.5,.08,6,16),0x222222,s,.55,0,g).rotation.y=Math.PI/2);box(1.5,n=="খাট"?.6:1.8,n=="খাট"?2.4:.8,0x8a5a32,0,n=="খাট"?1.2:1.8,0,g);g.position.copy(me.position);S.add(g)}
+ else{box(1.5,.12,1,0xa9743f,0,2.85,0,g);[-.6,.6].forEach(a=>box(.1,.6,.1,0x5b3a21,a,3.2,0,g));me.add(g)}
+ carry={n,g,heavy};hud(heavy?"ভারী জিনিস ভ্যানে যাচ্ছে, বাড়ির ভেতরে যান":"টেবিল মাথায় নিয়ে বাড়ি যান")}
+function horn(f,d,v){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.type="square";o.frequency.value=f;g.gain.value=v;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d)}
+const rides=[0,1,2,3].map(i=>{const g=new THREE.Group(),car=i>1,dir=i%2?1:-1;S.add(g);g.position.set(dir*-1.5,0,i*23-35);g.rotation.y=dir>0?0:Math.PI;
+ if(car){box(1.7,.7,3.2,i==2?0xd7263d:0x2f6fdb,0,.8,0,g);box(1.5,.6,1.6,0xbfe3f2,0,1.4,-.2,g)}else{box(1.3,.2,1.2,0xd7263d,0,.9,-.6,g);box(1.4,.1,1.2,0x006a4e,0,2.2,-.6,g);box(.1,1.3,.1,0x333333,0,1.5,-1.15,g);const p=person(0xffffff,0,0,false);g.add(p);p.position.set(0,.3,.7);p.scale.setScalar(.8)}
+ [[-.75,.9],[.75,.9],[-.75,-.9],[.75,-.9]].forEach(([x,z])=>add(new THREE.TorusGeometry(.4,.08,6,14),0x111111,x,.45,z,g).rotation.y=Math.PI/2);return{g,dir,car}});
+box(190,.1,2.4,0x6b625a,0,.1,66);[-.7,.7].forEach(s=>box(190,.15,.12,0x333333,0,.22,66+s));
+const train=new THREE.Group();S.add(train);train.position.set(-90,0,66);[0,1,2,3].forEach(i=>{box(6,2.4,2.2,i?0x1f6f54:0xd7263d,-i*6.5,1.8,0,train);box(5,.7,2.3,0xf2e9c8,-i*6.5,2.2,0,train)});
+const last4=living;living=dt=>{last4(dt);
+ rides.forEach(r=>{const q=r.g.position,ahead=(me.position.z-q.z)*r.dir,stop=inWay(q,r.dir);if(stop&&!r.was&&dist(q.x,q.z)<15)noise(.4,2500,.2);r.was=stop;if(!stop)q.z+=r.dir*(r.car?9:4)*dt;if(Math.abs(q.z)>105)q.z=-105*r.dir;
+  if(state=="walk"&&clock>honkAt&&dist(q.x,q.z)<(stop?5:7)){honkAt=clock+2.5;if(r.car){horn(420,.35,.05);horn(520,.35,.04)}else{beep(1800);setTimeout(()=>beep(1800),160)}}});
+ train.position.x+=16*dt;if(train.position.x>140){train.position.x=-140;if(state=="walk")horn(230,1.4,.07)}
+ if(state=="walk"&&Math.abs(train.position.x-me.position.x)<30&&Math.abs(me.position.z-66)<25&&Math.random()<dt*9)noise(.12,300,.4);
+ if(carry){if(carry.heavy){const q=carry.g.position,dx=me.position.x-q.x,dz=me.position.z-q.z,d=Math.hypot(dx,dz);if(d>2.5){q.x+=dx*(d-2.5)/d;q.z+=dz*(d-2.5)/d;carry.g.rotation.y=Math.atan2(dx,dz)}q.y=ground(q.x,q.z)}
+  if(homeAt&&Math.abs(me.position.x-homeAt[0])<3.9&&Math.abs(me.position.z-homeAt[1])<3.9){carry.g.parent.remove(carry.g);furnish(carry.n);hud(carry.n+" ঘরে এসেছে, সাজান চাপুন");carry=null}}};
+function inWay(q,dir){return folk.some(p=>p.parent===S&&p.visible&&Math.abs(p.position.x-q.x)<1.6&&(p.position.z-q.z)*dir>0&&(p.position.z-q.z)*dir<4.5)}
+function carHit(x,z){return [...rides.map(r=>r.g),bus].some(g=>{const q=g.position;return Math.abs(x-q.x)<1.3&&Math.abs(z-q.z)<2.4&&Math.hypot(x-q.x,z-q.z)<dist(q.x,q.z)})}
+const stops=[["উত্তর স্টপ",-28],["বাজার স্টপ",-2],["দক্ষিণ স্টপ",46]];
+const waiting=stops.map(([n,z])=>{box(1.6,.15,3,0x006a4e,-4.6,3,z);[-1.3,1.3].forEach(s=>box(.12,3,.12,0x444444,-5.2,1.5,z+s));return person(0x9b5de5,-5,z,false)});
+document.fonts.load("700 40px 'Hind Siliguri'","ব").finally(()=>stops.forEach(([n,z])=>sign("বাস ও অটো: "+n,-5,4,z)));
+const bus=new THREE.Group();S.add(bus);bus.position.set(-1.5,0,-40);box(2,1.6,4.2,0xe0a03a,0,1.4,0,bus);box(2.05,.6,3.4,0xbfe3f2,0,1.8,0,bus);[[-.9,1.4],[.9,1.4],[-.9,-1.4],[.9,-1.4]].forEach(([x,z])=>add(new THREE.TorusGeometry(.42,.1,6,14),0x111111,x,.45,z,bus).rotation.y=Math.PI/2);
+let price=0,dest=null,from=null,line=1,wait=0,atStop=null;
+const choose=i=>{if(atStop===null||i===atStop||state!="walk")return;const fare=10*Math.abs(i-atStop);if(money<fare){talk("ভাড়া "+fare+" টাকা। টাকা ছাড়া যাওয়া যাবে না।","ঠিক আছে",()=>{});return}from=atStop;dest=i;price=fare;map.classList.remove("big");$("talk").style.display="none";hud(stops[i][0]+" যাবেন। স্টপে দাঁড়িয়ে অপেক্ষা করুন")};
+const oldTap=map.onclick;map.onclick=e=>{if(!placing&&atStop!==null&&map.classList.contains("big")){const r=map.getBoundingClientRect(),z=(e.clientY-r.top)/r.height*180-90,i=stops.findIndex(s=>Math.abs(s[1]-z)<10);if(i>=0&&i!==atStop)return choose(i)}oldTap(e)};
+const last5=living;living=dt=>{last5(dt);
+ const near=state=="walk"?stops.findIndex(([n,z])=>dist(-5.8,z)<3):-1,now=near<0?null:near;
+ if(now!==atStop){atStop=now;if(now!==null&&dest===null)menu("কোথায় যাবেন? বোতাম চাপুন, বা ম্যাপ বড় করে স্টপে চাপুন",stops.map((s,i)=>[s[0],()=>choose(i)]).filter((s,i)=>i!==now))}
+ if(state=="walk"&&dest!==null&&dist(-5.8,stops[from][1])>8){dest=null;hud("স্টপ ছেড়ে দিয়েছেন")}
+ const goal=state=="ride"?dest:dest!==null?from:line>0?2:0,z=state=="walk"&&dest===null?null:stops[goal][1];
+ const tz=z!==null?z:(wait>0?bus.position.z:line>0?40:-40),d=tz-bus.position.z,dir=Math.sign(d);
+ if(wait>0)wait-=dt;else if(Math.abs(d)>.3){if(!inWay(bus.position,dir))bus.position.z+=dir*Math.min(Math.abs(d),9*dt)}
+ else{wait=2;waiting[goal].visible=!waiting[goal].visible;
+  if(state=="ride"){state="alight";me.visible=true;me.position.set(-2.7,0,tz);dest=null;atStop=goal;hud(stops[goal][0]+"ে পৌঁছেছেন")}
+  else if(state=="walk"&&dest!==null&&atStop===from){state="board";hud("গাড়িতে উঠছেন")}else if(dest===null)line=-line}
+ if(state=="ride")me.position.set(bus.position.x,0,bus.position.z);
+ if(state=="board"||state=="alight"){const up=state=="board",x=up?bus.position.x-1.1:-5.8,q=me.position,dx=x-q.x,dz=(up?bus.position.z:q.z)-q.z,d=Math.hypot(dx,dz),v=Math.min(1,2.2*dt/(d||1));q.x+=dx*v;q.z+=dz*v;me.rotation.set(0,Math.atan2(dx,dz),0);swing(me,clock*8);
+  if(d<.15){if(up){state="ride";me.visible=false;money-=price;horn(350,.4,.05);hud("গাড়িতে উঠেছেন, ভাড়া "+price+" টাকা")}else{state="walk";swing(me,0)}}}};
+const D=`খেলা শুরু|Start game|खेल शुरू
+লাফ দিন|Jump down|कूदिए
+দৌড়|Run|दौड़ें
+থামুন|Stop|रुकें
+লাফ|Jump|कूद
+সাজান|Arrange|सजाएँ
+বন্ধ করুন|Close|बंद करें
+ঠিক আছে|OK|ठीक है
+My Dream Life|My House: demo|मेरा घर: डेमो
+হেলিকপ্টার আসছে…|Helicopter coming…|हेलीकॉप्टर आ रहा है…
+লাফ দেওয়ার জন্য প্রস্তুত|Ready to jump|कूदने के लिए तैयार
+জয়স্টিক দিয়ে দিক ঠিক করুন|Steer with the joystick|जॉयस्टिक से दिशा तय करें
+হলুদ বল মাথায় থাকা মানুষের কাছে যান|Go to the person with a yellow ball|पीली गेंद वाले व्यक्ति के पास जाएँ
+হলুদ আলোর জায়গায় যান|Go to the light beam|रोशनी वाली जगह जाएँ
+এবার বাড়ির দোকানে যান!|Now go to the house shop!|अब घर की दुकान पर जाएँ!
+কাজ শেষ! আরেকটা কাজ নিন|Job done! Take another|काम पूरा! दूसरा काम लें
+লাল চিহ্নের দিকে যান: |Follow the red mark: |लाल निशान की ओर जाएँ: 
+মিটার|m|मीटर
+১ হাজার টাকা দিয়ে বাড়ি কিনুন! কাজ করে টাকা জমান, তারপর বাড়ির দোকানে যান।|Buy a house for 1000 taka! Earn by working, then visit the house shop.|1000 टका में घर खरीदें! काम करके पैसे कमाएँ, फिर दुकान पर जाएँ।
+কাজটা নিলাম|Accept job|काम लेता हूँ
+বাড়ির দোকান: জায়গাসহ বাড়ি ১০০০ টাকা। আপনার আরও |House with land: 1000 taka. You still need |ज़मीन सहित घर: 1000 टका। आपको और चाहिए 
+টাকা লাগবে।|taka.|टका।
+বাড়ির নাম লিখুন:|Name your house:|घर का नाम लिखें:
+১০০০ টাকায় কিনুন|Buy for 1000|1000 में खरीदें
+ম্যাপে চাপ দিয়ে বাড়ির জায়গা বেছে নিন|Tap the map to choose your plot|नक्शे पर टैप करके जगह चुनें
+এখানে বাড়ি হবে না, খালি সবুজ জায়গায় চাপুন।|Can't build here. Tap empty green land.|यहाँ नहीं बनेगा, खाली हरी जगह चुनें।
+বাড়িটা ঠিক জায়গায় আছে। বসাতে ওকে করুন।|Good spot. Press OK to build.|जगह सही है। बनाने के लिए OK दबाएँ।
+ওকে, বাড়ি বসান|OK, build|OK, घर बनाएँ
+ধন্যবাদ। এই নিন আপনার টাকা।|Thank you. Here is your money.|धन्यवाद। यह रहे आपके पैसे।
+অভিনন্দন! এটা আপনার বাড়ি।|Congratulations! This is your house.|बधाई! यह आपका घर है।
+তাজা ইলিশ! তাজা ইলিশ!|Fresh hilsa!|ताज़ा हिल्सा!
+রুই মাছ নিয়ে যান, সস্তায় দিচ্ছি!|Cheap rohu fish!|सस्ती रोहू मछली!
+শাক সবজি, টাটকা শাক সবজি!|Fresh vegetables!|ताज़ी सब्ज़ियाँ!
+ও ভাই, দাম একটু কমান!|Brother, lower the price!|भाई, दाम कम करो!
+বাবা, এই চালের বস্তাটা বাজারে পৌঁছে দাও। ১৫০ টাকা দেব।|Take this rice sack to the market. I'll pay 150.|यह चावल की बोरी बाज़ार पहुँचा दो। 150 दूँगा।
+ভাই, এই মালটা ওই বাড়িতে দিয়ে আসেন। ২০০ টাকা পাবেন।|Deliver these goods to that house for 200.|यह सामान उस घर पहुँचाएँ, 200 मिलेंगे।
+নদীর ঘাটে আমার ঝুড়িটা দিয়ে আসবেন? ২০০ টাকা দেব।|Take my basket to the river dock for 200?|मेरी टोकरी घाट पर दे आएँगे? 200 दूँगी।
+টা পৌঁছে দেবেন? | — can you deliver it? | पहुँचा देंगे? 
+টাকা দেব।|taka I'll pay.|टका दूँगा।
+রহিম চাচা|Uncle Rahim|रहीम चाचा
+করিম দোকানদার|Shopkeeper Karim|दुकानदार करीम
+সালমা আপা|Salma|सलमा दीदी
+জমিলা খালা|Aunt Jamila|जमीला मौसी
+ডাক্তার সাহেব|Doctor|डॉक्टर साहब
+জেলে নবীন|Fisher Nabin|मछुआरा नवीन
+কৃষক হাসেম|Farmer Hashem|किसान हाशिम
+মাস্টার মশাই|Teacher|मास्टर जी
+রিনা ভাবী|Rina|रीना भाभी
+আলুর বস্তা|potato sack|आलू की बोरी
+ওষুধের বাক্স|medicine box|दवा का डिब्बा
+মাছের ঝুড়ি|fish basket|मछली की टोकरी
+ধানের বস্তা|paddy sack|धान की बोरी
+বইয়ের বাক্স|book box|किताबों का डिब्बा
+ফলের ঝুড়ি|fruit basket|फल की टोकरी
+র দোকান| shop| की दुकान
+এখানে বসে খান|Sit and eat|बैठकर खाएँ
+ব্যাগে নিন|Put in bag|बैग में लें
+বেচুন|sell|बेचें
+বসে |Eating |बैठकर 
+খাচ্ছেন|now|खा रहे हैं
+টাকা নেই, আগে কাজ করুন|No money, work first|पैसे नहीं, पहले काम करें
+আগে বাড়ি কিনুন|Buy a house first|पहले घर खरीदें
+আগেই কেনা হয়েছে|already bought|पहले ही खरीदा है
+আগের জিনিসটা ঘরে রাখুন|Take the last item home first|पहले पिछला सामान घर रखें
+ঘর সাজান|Arrange house|घर सजाएँ
+এখানে রাখা আছে| is kept here| यहाँ रखा है
+আমার সামনে আনুন|Bring in front of me|मेरे सामने लाएँ
+ঘোরান|Rotate|घुमाएँ
+এখানে সেট করুন|Fix it here|यहाँ सेट करें
+সেট হয়ে গেছে|is fixed|सेट हो गया
+ব্যাগ থেকে |From bag: |बैग से 
+রাখুন|put down|रखें
+আপনার |Your |आपका 
+ভারী জিনিস ভ্যানে যাচ্ছে, বাড়ির ভেতরে যান|Heavy item is on the van. Go inside your house|भारी सामान वैन में है, घर के अंदर जाएँ
+টেবিল মাথায় নিয়ে বাড়ি যান|Carry the table home on your head|मेज़ सिर पर घर ले जाएँ
+ঘরে এসেছে, সাজান চাপুন|is home. Press Arrange|घर आ गया, सजाएँ दबाएँ
+কোথায় যাবেন? বোতাম চাপুন, বা ম্যাপ বড় করে স্টপে চাপুন|Where to? Press a button or tap a stop on the big map|कहाँ जाएँगे? बटन या नक्शे पर स्टॉप दबाएँ
+যাবেন। স্টপে দাঁড়িয়ে অপেক্ষা করুন|— wait at the stop|— स्टॉप पर इंतज़ार करें
+স্টপ ছেড়ে দিয়েছেন|You left the stop|आपने स्टॉप छोड़ दिया
+ভাড়া |Fare |किराया 
+টাকা ছাড়া যাওয়া যাবে না।|You can't ride without money.|पैसे के बिना नहीं जा सकते।
+গাড়িতে উঠছেন|Boarding|चढ़ रहे हैं
+গাড়িতে উঠেছেন|On board|गाड़ी में हैं
+ে পৌঁছেছেন| reached| पहुँच गए
+উত্তর স্টপ|North stop|उत्तर स्टॉप
+বাজার স্টপ|Market stop|बाज़ार स्टॉप
+দক্ষিণ স্টপ|South stop|दक्षिण स्टॉप
+বাস ও অটো: |Bus & auto: |बस और ऑटो: 
+এখানে বাড়ি ও জমি বিক্রি হয়|Houses and land for sale|यहाँ घर और ज़मीन बिकती है
+ওপারের আড়ত|Depot|आढ़त
+পাহাড়ি বাজার|Hill market|पहाड़ी बाज़ार
+বাড়ির দোকান|House shop|घर की दुकान
+কাজ আছে|Job|काम है
+নদী|River|नदी
+খাল|Canal|नहर
+বিল|Lake|झील
+পাহাড়|Hill|पहाड़
+বাজার|Market|बाज़ार
+মুদি|Grocery|किराना
+ফল|Fruit|फल
+হোটেল|Hotel|होटल
+আসবাব|Furniture|फर्नीचर
+মুড়ি|Puffed rice|मुरमुरे
+পাউরুটি|Bread|ब्रेड
+দুধ|Milk|दूध
+কলা|Banana|केला
+আম|Mango|आम
+কাঁঠাল|Jackfruit|कटहल
+ভাত-মাছ|Rice & fish|मछली-भात
+খিচুড়ি|Khichuri|खिचड़ी
+মিষ্টি|Sweets|मिठाई
+খাট|Bed|पलंग
+টেবিল|Table|मेज़
+আলমারি|Wardrobe|अलमारी
+আনারস|Pineapple|अनानास
+মধু|Honey|शहद
+চা|Tea|चाय
+টাকা|taka|टका
+খাবার|Food|खाना
+ব্যাগ|Bag|बैग
+আমার |My |मेरा 
+খান|Eat|खाएँ`.split("\n").map(l=>l.normalize().split("|")).sort((a,b)=>b[0].length-a[0].length);
+let lang=0;const tr=s=>lang?D.reduce((t,e)=>t.split(e[0]).join(e[lang]),String(s).normalize()):s;
+const signs=[],draw=CanvasRenderingContext2D.prototype.fillText;
+CanvasRenderingContext2D.prototype.fillText=function(t,...a){if(this.canvas.width==512)signs.push([this,t,a]);draw.call(this,tr(t),...a)};
+function fix(n){if(n.nodeType==3){const t=tr(n.data);if(t!==n.data)n.data=t}else n.childNodes.forEach(fix);if(n.id=="hname")n.placeholder=""}
+new MutationObserver(()=>fix(document.body)).observe(document.body,{subtree:true,childList:true,characterData:true});
+speak=t=>{try{const u=new SpeechSynthesisUtterance(tr(t));u.lang=["bn-BD","en-US","hi-IN"][lang];speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}};
+const pick=document.createElement("div");pick.style.cssText="position:fixed;inset:0;z-index:20;background:#123b2c;color:#fff;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:14px";pick.innerHTML="<h1>My Dream Life</h1><h2>Select language</h2>";document.body.appendChild(pick);
+["বাংলা","English","हिन्दी"].forEach((n,i)=>{const b=document.createElement("button");b.textContent=n;b.style.width="200px";b.onclick=()=>{pick.remove();lang=i;fix(document.body);signs.slice().forEach(([g,t,a])=>{g.fillStyle="#fffdf4";g.fillRect(0,0,512,96);g.fillStyle="#c8243a";draw.call(g,tr(t),...a)});S.traverse(o=>{if(o.isSprite)o.material.map.needsUpdate=true})};pick.appendChild(b)});
+[[-78,-20,0xf2d9a0],[-78,10,0x9fc7b0],[-78,40,0xe8a98c],[-20,80,0xc9d6ea],[5,80,0xf0e2b6],[75,0,0xffc8a2]].forEach(h=>house(...h));
+for(let i=0;i<50;i++){const x=(i%2?1:-1)*(72+i*7%17),z=i*37%180-90;if(blocked(x,z)||Math.abs(z-66)<4||Math.abs(x-75)<6&&Math.abs(z)<6)continue;add(new THREE.CylinderGeometry(.3,.45,4,6),0x7a5230,x,2,z);ball(2.3,0x2f7d32,x,5,z);walls.push([x,z,.7,.7])}
+[-13,-18,-23].forEach((z,i)=>{box(3,.9,1.6,0x8a5a32,23,.45,z);box(3.4,.15,2.2,0xf08a24,23,3.2,z);[-1.5,1.5].forEach(s=>box(.12,3.2,.12,0x5b3a21,23+s,1.6,z-.8));[-.8,0,.8].forEach(o=>ball(.25,[0xd7263d,0x5da130,0xe0a03a][i],23+o,1.1,z));walls.push([23,z,1.7,1]);person(0x3d5a80,23,z-1.6,false)});
+for(let i=0;i<8;i++){const p=person([0xffffff,0xd0477a,0x3457a6,0x588157][i%4],...spot(),false);p.go=spot();p.bag=box(.45,.5,.35,0xd9c49a,.75,.85,0,p);crowd.push(p)}
+D.push(...`বাবা, দুইটা টাকা দেন, সারাদিন কিছু খাই না।|Please give a little, I haven't eaten all day.|बाबा, कुछ दे दो, दिन भर से कुछ नहीं खाया।
+আমার ছেলেটা অসুস্থ, একটু সাহায্য করেন।|My child is ill, please help.|मेरा बच्चा बीमार है, मदद करें।
+চোখে দেখি না বাপু, ফকিরেরে দয়া করেন।|I can't see. Have mercy.|मुझे दिखता नहीं, दया करें।
+৫ টাকা দিন|Give 5 taka|5 टका दें
+আল্লাহ আপনার ভালো করুক।|God bless you.|भगवान आपका भला करे।`.split("\n").map(l=>l.normalize().split("|")));D.sort((a,b)=>b[0].length-a[0].length);
+const beg=[["বাবা, দুইটা টাকা দেন, সারাদিন কিছু খাই না।",0x8d8578],["আমার ছেলেটা অসুস্থ, একটু সাহায্য করেন।",0x7b4b63],["চোখে দেখি না বাপু, ফকিরেরে দয়া করেন।",0x55606e]].map(([t,c],i)=>{const x=-7,z=stops[i][1]+3.5,p=person(c,x,z,false);p.rotation.y=Math.PI/2;add(new THREE.CylinderGeometry(.2,.12,.14,10),0xaaaaaa,0,1.2,.55,p);if(i==0)box(.08,1.8,.08,0x5b3a21,.65,.9,.3,p);if(i==2)box(.5,.12,.1,0x111111,0,2.34,.33,p);return{t,p,next:0,go:[x,z]}});
+D.push(["মাফ করেন".normalize(),"Sorry, not now","माफ़ करो"]);D.sort((a,b)=>b[0].length-a[0].length);
+const last6=living;living=dt=>{last6(dt);beg.forEach(b=>{const q=b.p.position,seek=state=="walk"&&clock>b.next&&dist(q.x,q.z)<12,to=seek?[me.position.x,me.position.z]:b.go,d=Math.hypot(to[0]-q.x,to[1]-q.z);
+ if(d>(seek?1.8:.6)){const v=Math.min(d,(seek?3:1.5)*dt)/d,nx=q.x+(to[0]-q.x)*v,nz=q.z+(to[1]-q.z)*v;let moved=false;if(!blocked(nx,q.z)){q.x=nx;moved=true}if(!blocked(q.x,nz)){q.z=nz;moved=true}if(!moved)b.go=spot();b.p.rotation.y=Math.atan2(to[0]-q.x,to[1]-q.z);swing(b.p,clock*5)}
+ else{swing(b.p,0);if(!seek){const c=crowd[Math.random()*crowd.length|0].position;b.go=[c.x+1.2,c.z]}else if($("talk").style.display!="block"){b.next=clock+45;speak(b.t);const bye=()=>b.go=spot();menu(b.t,[["৫ টাকা দিন",()=>{if(pay(5)){hud("আল্লাহ আপনার ভালো করুক।");speak("আল্লাহ আপনার ভালো করুক।")}bye()}],["মাফ করেন",bye]])}}})};
+D.push(...`আগে আসবাবটা ঘরে সেট করুন|Set the furniture in your house first|पहले फर्नीचर घर में सेट करें
+আগে হাতের কাজটা শেষ করুন|Finish your current job first|पहले मौजूदा काम पूरा करें
+আপনি দিলেন|You paid|आपने दिए
+আপনি পেলেন|You received|आपको मिले
+খাটে কী করবেন?|What will you do on the bed?|पलंग पर क्या करेंगे?
+শুয়ে পড়ুন|Lie down|लेटें
+ঘুমান|Sleep|सोएँ
+বসুন|Sit|बैठें`.split("\n").map(l=>l.normalize().split("|")));D.sort((a,b)=>b[0].length-a[0].length);
+const money3d=box(.5,.04,.26,0x2e9e5b,0,0,0);money3d.visible=false;
+const pad=document.createElement("div");pad.style.cssText="position:fixed;left:8%;right:8%;top:32%;z-index:8;display:none;background:var(--card);color:var(--ink);border-radius:12px;padding:10px;text-align:center;pointer-events:none";document.body.appendChild(pad);
+const dim=document.createElement("div");dim.style.cssText="position:fixed;inset:0;background:#000a;display:none;pointer-events:none";document.body.appendChild(dim);
+let prev=money,notes=[],given=0,sum=0,gave=false,tNote=0,hide=0,rest=null,atBed=null;
+const last7=living;living=dt=>{last7(dt);
+ if(money!==prev){let v=Math.abs(money-prev);gave=money<prev;prev=money;notes=[];sum=0;for(const n of[500,100,50,20,10,5,1])while(v>=n){notes.push(n);v-=n}given=0;tNote=0;hide=notes.length*.45+1.8;pad.textContent="";const h=document.createElement("b"),row=document.createElement("div");pad.append(h,row);pad.style.display="block"}
+ if(hide>0){hide-=dt;tNote-=dt;if(given<notes.length&&tNote<=0){const n=notes[given++];sum+=n;tNote=.45;const s=document.createElement("span");s.textContent="৳"+n;s.style.cssText="display:inline-block;margin:4px;padding:8px 12px;background:#2e9e5b;color:#fff;border:2px solid #fff;border-radius:4px";pad.lastChild.appendChild(s);noise(.1,3000,.2)}
+  pad.firstChild.textContent=(gave?"আপনি দিলেন":"আপনি পেলেন")+": "+sum+" টাকা";
+  const k=(clock*2.2)%1,f=gave?k:1-k;money3d.visible=given<notes.length||tNote>0;money3d.position.set(me.position.x+Math.sin(me.rotation.y)*f*1.6,me.position.y+1.3,me.position.z+Math.cos(me.rotation.y)*f*1.6);me.arms[1].rotation.x=-1.4;
+  if(hide<=0){pad.style.display="none";money3d.visible=false}}
+ things.forEach(t=>{if(!t.set||t.w)return;const q=t.g.position,turn=Math.abs(Math.sin(t.g.rotation.y))>.5,s=t.n=="খাট"?[1.5,2]:t.n=="টেবিল"?[1.2,.9]:t.n=="আলমারি"?[1.2,.7]:t.n==chair?[.75,.75]:null;if(!s)return;const w=s[turn?1:0],d=s[turn?0:1];if(Math.abs(me.position.x-q.x)>w||Math.abs(me.position.z-q.z)>d){walls.push([q.x,q.z,w,d]);t.w=true}});
+ const bed=state=="walk"&&things.find(t=>t.n=="খাট"&&t.set&&dist(t.g.position.x,t.g.position.z)<2.8)||null;
+ if(bed!==atBed){atBed=bed;if(bed&&!rest){const go=m=>()=>rest={m,g:bed.g};menu("খাটে কী করবেন?",[["শুয়ে পড়ুন",go("lie")],["ঘুমান",go("sleep")],["বসুন",go("sit")]])}}
+ if(rest&&(jx||jy||fast||h)){if(rest.back)[me.position.x,me.position.z]=rest.back;rest=null}
+ if(rest){const q=rest.g.position,a=rest.g.rotation.y,off=rest.m=="sit"?0:1.1;me.rotation.order="YXZ";me.rotation.set(rest.m=="sit"?0:-Math.PI/2,a,0);me.position.y=rest.m=="sit"?.4:1.35;me.visible=true;
+  money3d.visible=false;const x=me.position.x,z=me.position.z;me.position.x=q.x+Math.sin(a)*off;me.position.z=q.z+Math.cos(a)*off;if(rest.m=="sit")me.legs.forEach(l=>l.rotation.x=-1.5);rest.back=rest.back||[x,z]}
+ dim.style.display=rest&&rest.m=="sleep"?"block":"none"};
+let look=[0xffe08a,0x8f9aa3],path=null,atAl=null;const store=[],plots=[[-18,52],[16,52],[16,-70],[58,10]];
+const inPlot=(x,z)=>plots.some(([a,b])=>Math.abs(x-a)<6&&Math.abs(z-b)<6);
+S.children.filter(o=>o.isMesh&&(o.position.y==2||o.position.y==5)&&inPlot(o.position.x,o.position.z)).forEach(o=>S.remove(o));
+for(let i=walls.length-1;i>=0;i--)if(inPlot(walls[i][0],walls[i][1]))walls.splice(i,1);
+
+D.push(...`হলুদ বাড়ি, লাল চাল|Yellow house, red roof|पीला घर, लाल छत
+নীল বাড়ি, সাদা চাল|Blue house, white roof|नीला घर, सफ़ेद छत
+গোলাপি বাড়ি, সবুজ চাল|Pink house, green roof|गुलाबी घर, हरी छत
+বাড়ির ধরন বেছে নিন|Choose a house style|घर का डिज़ाइन चुनें
+ম্যাপের বাড়ির প্লটে চাপুন|Tap a house plot on the map|नक्शे पर घर का प्लॉट दबाएँ
+নিজের বাড়িতে যাচ্ছেন|Walking to your home|अपने घर जा रहे हैं
+আলমারি খোলা|Wardrobe open|अलमारी खुली
+বের করুন: |Take out: |निकालें: 
+প্লট|Plot|प्लॉट
+রেললাইন|Railway|रेलवे`.split("\n").map(l=>l.normalize().split("|")));D.sort((a,b)=>b[0].length-a[0].length);
+const tap3=map.onclick;map.onclick=e=>{if(!placing)return tap3(e);const r=map.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*180-90,z=(e.clientY-r.top)/r.height*180-90,p=plots.find(([a,b])=>Math.hypot(a-x,b-z)<14);
+ if(!p){talk("ম্যাপের বাড়ির প্লটে চাপুন","ঠিক আছে",()=>{});return}pend=p;
+ menu("বাড়ির ধরন বেছে নিন",[["হলুদ বাড়ি, লাল চাল",0xffd966,0xc0392b],["নীল বাড়ি, সাদা চাল",0x5b8fd9,0xf4f4f4],["গোলাপি বাড়ি, সবুজ চাল",0xf29ab0,0x2e7d4f]].map(([n,a,b],i)=>[n,()=>{look=[a,b];placing=false;pend=null;homeAt=p;map.classList.remove("big");const[hx,hz]=p;buildHome(hx,hz);sign(home,hx,7,hz);
+  if(i)[-3.6,3.6].forEach(s=>box(.3,3,.3,b,hx+s,1.5,hz+5.5));if(i)box(8,.2,1.8,b,hx,3.1,hz+4.9);
+  path=(hx>30?[[0,0],[hx-8,0],[hx-8,hz+7]]:[[0,me.position.z],[0,hz+7]]).concat([[hx,hz+7],[hx,hz+1]]);state="auto";hud("নিজের বাড়িতে যাচ্ছেন")}]))};
+const last8=living;living=dt=>{last8(dt);
+ if(state=="auto"){const[tx,tz]=path[0],q=me.position,dx=tx-q.x,dz=tz-q.z,d=Math.hypot(dx,dz),v=Math.min(1,10*dt/(d||1));q.x+=dx*v;q.z+=dz*v;q.y=ground(q.x,q.z);me.rotation.set(0,Math.atan2(dx,dz),0);swing(me,clock*11);if(d<.3){path.shift();if(!path.length){state="walk";swing(me,0);beep(1040);if(!errand)speak("অভিনন্দন! এটা আপনার বাড়ি।")}}}
+ if(!homeAt)return;const[x,z]=homeAt;
+ folk.forEach(p=>{const q=p.position;if(p!==me&&p.parent===S&&Math.abs(q.x-x)<4.6&&Math.abs(q.z-z)<4.6)q.z=z+5.2});
+ const al=things.find(t=>t.n=="আলমারি");if(!al)return;
+ if(!al.door){al.door=new THREE.Group();al.door.position.set(-.9,0,.45);al.g.add(al.door);box(1.8,2.4,.05,0x8a5a32,.9,1.25,0,al.door)}
+ const near=state=="walk"&&dist(al.g.position.x,al.g.position.z)<2.6;al.door.rotation.y=near?-1.9:0;
+ if(near!==!!atAl){atAl=near;if(near){creak();openAl()}}};
+function openAl(){menu("আলমারি খোলা",[...bag.map((f,i)=>[f.n+" রাখুন",()=>{store.push(...bag.splice(i,1));openAl()}]),...store.map((f,i)=>["বের করুন: "+f.n,()=>{bag.push(...store.splice(i,1));openAl()}])])}
+const dm=drawMap;drawMap=function(){dm();const P=v=>(v+90)*7/3,big=map.classList.contains("big");
+ const mark=(x,z,c,t,s=4)=>{m.fillStyle=c;m.fillRect(P(x)-s*2,P(z)-s*2,s*4,s*4);if(big&&t){m.fillStyle="#fff";m.font="700 14px sans-serif";m.textAlign="center";m.fillText(t,P(x),P(z)-s*3)}};
+ [].forEach(([x,z])=>{if(homeAt&&homeAt[0]==x&&homeAt[1]==z)return;m.strokeStyle="#fff";m.lineWidth=3;m.strokeRect(P(x-5),P(z-5),23,23);if(big)mark(x,z,"#cdb98a","প্লট",2)});
+ stops.forEach(s=>mark(-5.8,s[1],"#9b5de5",s[0]));shops.forEach(s=>mark(s.at[0],s.at[1],"#2f6fdb",s.n));mark(-20,40,"#ffffff","ব্যাংক",5);mark(-16,58,"#d8b47c","",3);mark(48,-14,"#f08a24","ওপারের আড়ত");mark(-50,66,"#222","রেললাইন",2);
+ mark(train.position.x,66,"#e0162b","",3);[...rides.map(r=>r.g),bus].forEach(g=>mark(g.position.x,g.position.z,"#ff9f1c","",2));
+ const q=me.visible?me.position:heli.position,a=me.rotation.y;m.save();m.translate(P(q.x),P(q.z));m.rotate(-a);m.fillStyle="#e0162b";m.strokeStyle="#fff";m.lineWidth=3;m.beginPath();m.moveTo(0,18);m.lineTo(-11,-10);m.lineTo(11,-10);m.closePath();m.fill();m.stroke();m.restore()};
+D.push(...`আগের জায়গা থেকে খেলুন|Continue|पिछली जगह से खेलें
+নতুন করে শুরু করুন|Start from the beginning|शुरू से खेलें
+বিজ্ঞাপন দেখে ৫০ টাকা|Watch ad: 50 taka|विज्ञापन देखें: 50 टका
+ডেমো বিজ্ঞাপন|Demo ad|डेमो विज्ञापन`.split("\n").map(l=>l.normalize().split("|")));D.sort((a,b)=>b[0].length-a[0].length);
+const KEY="amarbari";let live=false,saveT=0,adT=0,adWait=0;
+const readSave=()=>{try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
+function save(){try{localStorage.setItem(KEY,JSON.stringify({girl:isGirl,married,mate,finished,love,bank:[dep,gain],money,food,pos:[me.position.x,me.position.z],homeAt,home,look,owns,bag,store,done:jobs.map(j=>!!j.done),things:things.map(t=>({n:t.n,x:t.g.position.x,z:t.g.position.z,r:t.g.rotation.y,set:t.set,food:t.food}))}))}catch(e){}}
+function restore(s){money=prev=s.money;[dep,gain]=s.bank||[0,0];setGirl(!!s.girl);married=!!s.married;mate=s.mate||"";finished=!!s.finished&&dep>0;love=s.love??100;wedDone=married;food=s.food;home=s.home;homeAt=s.homeAt;look=s.look;Object.assign(owns,s.owns);bag.push(...s.bag);store.push(...s.store);s.done.forEach((d,i)=>{if(jobs[i])jobs[i].done=d});
+ state="walk";me.visible=true;me.position.set(s.pos[0],0,s.pos[1]);$("act").style.display="none";$("talk").style.display="none";owned=!!homeAt;
+ if(homeAt){const[x,z]=homeAt;buildHome(x,z);sign(home,x,7,z);s.things.forEach(o=>{let g;if(o.food){g=thing(o.n,0,0,o.food);add(new THREE.CylinderGeometry(.18,.24,.6,10),0xffffff,0,.3,0,g)}else{furnish(o.n);g=things[things.length-1].g}g.position.set(o.x,.2,o.z);g.rotation.y=o.r;things[things.length-1].set=o.set});
+  Object.keys(owns).forEach(n=>{if(!s.things.some(o=>o.n==n))haul(n)})}hud("")}
+pick.querySelectorAll("button").forEach(b=>b.addEventListener("click",()=>{const s=readSave();if(!s){askGender();live=true;return}
+ const o=document.createElement("div");o.style.cssText=pick.style.cssText;document.body.appendChild(o);
+ [["আগের জায়গা থেকে খেলুন",()=>restore(s)],["নতুন করে শুরু করুন",()=>{try{localStorage.removeItem(KEY)}catch(e){}askGender()}]].forEach(([t,fn])=>{const c=document.createElement("button");c.textContent=t;c.style.width="260px";c.onclick=()=>{o.remove();try{ac=ac||new(window.AudioContext||window.webkitAudioContext)()}catch(e){}fn();live=true};o.appendChild(c)})}));
+const adBtn=document.createElement("button");adBtn.textContent="বিজ্ঞাপন দেখে ৫০ টাকা";adBtn.style.cssText="position:fixed;right:8px;top:calc(64px + env(safe-area-inset-top,0px));font-size:14px;padding:6px 10px;display:none";document.body.appendChild(adBtn);
+const adBox=document.createElement("div");adBox.style.cssText="position:fixed;inset:0;z-index:15;background:#000e;color:#fff;display:none;align-items:center;justify-content:center;font-size:24px";document.body.appendChild(adBox);
+adBtn.onclick=()=>{adT=5;fast=false;jx=jy=0;adBox.style.display="flex"};
+const last9=living;living=dt=>{last9(dt);adWait-=dt;
+ if(adT>0){adT-=dt;adBox.textContent="ডেমো বিজ্ঞাপন "+Math.max(1,Math.ceil(adT));if(adT<=0){adBox.style.display="none";if(adFor){adFor=false;food=100;state="walk";me.rotation.x=0;beep(880);hud("শক্তি ফিরে এসেছে: 100%")}else{money+=100;adWait=60}}}
+ adBtn.style.display=live&&state=="walk"&&adWait<=0&&adT<=0?"":"none";
+ saveT-=dt;if(live&&state=="walk"&&saveT<0){saveT=2;save()}};
+D.push(...`শক্তি কমে গেছে! আয় করে খাবার কিনুন, অথবা বিজ্ঞাপন দেখুন।|Energy is low! Earn and buy food, or watch an ad.|ताकत कम है! कमाकर खाना खरीदें, या विज्ञापन देखें।
+শক্তি শেষ! আপনি পড়ে গেছেন।|Out of energy! You collapsed.|ताकत खत्म! आप गिर गए।
+বিজ্ঞাপন দেখে শক্তি নিন|Watch ad for energy|विज्ञापन देखकर ताकत लें
+শক্তি ফিরে এসেছে|Energy restored|ताकत लौट आई
+শক্তি|Energy|ताकत`.split("\n").map(l=>l.normalize().split("|")));D.sort((a,b)=>b[0].length-a[0].length);
+let adFor=false,warnT=0;const energyAd=()=>{adFor=true;adT=5;fast=false;jx=jy=0;adBox.style.display="flex"};
+const last10=living;living=dt=>{last10(dt);warnT-=dt;
+ if(state=="walk"&&food<=0){state="down";fast=false;rest=null;$("run").textContent="দৌড়";beep(160);down()}
+ else if(state=="walk"&&food<=10&&warnT<0&&$("talk").style.display!="block"){warnT=15;beep(250);menu("শক্তি কমে গেছে! আয় করে খাবার কিনুন, অথবা বিজ্ঞাপন দেখুন।",[["বিজ্ঞাপন দেখে শক্তি নিন",energyAd]])}
+ if(state=="down"){me.rotation.x=-Math.PI/2;me.position.y=ground(me.position.x,me.position.z)+.4}};
+let openAt=null;const talk0=talk;talk=(t,l,fn)=>{openAt=[me.position.x,me.position.z];talk0(t,l,fn)};
+const last11=living;living=dt=>{last11(dt);if(state=="walk"&&openAt&&$("talk").style.display=="block"&&dist(...openAt)>2.5){$("talk").style.display="none";openAt=null}};
+const css=document.createElement("style");css.textContent="#talk{top:50%;transform:translateY(-50%)}body:has(#map.big) #talk{top:calc(64px + env(safe-area-inset-top,0px));transform:none}#top{align-items:center;justify-content:flex-start}#money{font-size:18px;white-space:nowrap}";document.head.appendChild(css);
+D.push(["একটু পরে আবার বিজ্ঞাপন পাবেন".normalize(),"Ad available again shortly","विज्ञापन थोड़ी देर में मिलेगा"]);D.sort((a,b)=>b[0].length-a[0].length);
+adBtn.style.visibility="hidden";
+const plus=document.createElement("button");plus.textContent="＋ Ads";plus.style.cssText="font-size:15px;padding:4px 10px;background:#006a4e;white-space:nowrap";$("top").insertBefore(plus,$("goal"));
+plus.onclick=()=>{if(!live||state!="walk"||adT>0)return;if(adWait>0)return hud("একটু পরে আবার বিজ্ঞাপন পাবেন");adBtn.click()};
+const power=document.createElement("div");power.className="box";power.style.cssText="left:8px;top:calc(70px + env(safe-area-inset-top,0px));font-weight:700;font-size:15px";const pTxt=document.createElement("div"),bar=document.createElement("div"),fill=document.createElement("div");bar.style.cssText="width:110px;height:8px;background:#8886;border-radius:4px;overflow:hidden";fill.style.height="100%";bar.appendChild(fill);power.append(pTxt,bar);document.body.appendChild(power);
+arr.style.top="calc(132px + env(safe-area-inset-top,0px))";
+const toast=document.createElement("div");toast.className="box";toast.style.cssText="left:10%;right:10%;top:24%;text-align:center;font-weight:700;z-index:9;pointer-events:none;display:none";document.body.appendChild(toast);
+let toastT=0;const hud0=hud;hud=msg=>{hud0(msg);if(msg&&msg.includes("বাড়ির দোকানে")){toast.textContent=msg;toast.style.display="block";toastT=2.5}};
+const last12=living;living=dt=>{last12(dt);toastT-=dt;if(toastT<0)toast.style.display="none";
+ $("money").textContent="💵 টাকা ৳"+money;pTxt.textContent="⚡ শক্তি "+Math.ceil(food)+"%  🎒"+bag.length;fill.style.width=food+"%";fill.style.background=food<=10?"#c8243a":"#2e9e5b"};
+D.push(...`কী ধরনের ঘর চান?|What kind of house do you want?|किस तरह का घर चाहिए?
+টিনের ঘর|Tin-roof house|टिन का घर
+দোতলা দালান|Two-storey building|दोमंज़िला मकान
+একতলা দালান|One-storey building|एक मंज़िला मकान
+রং বেছে নিন|Choose a colour|रंग चुनें
+হলুদ|Yellow|पीला
+নীল|Blue|नीला
+গোলাপি|Pink|गुलाबी
+এটা আপনার ঘর। আসবাবের দোকান থেকে জিনিস কিনে সাজাতে পারবেন।|This is your house. Buy items at the furniture shop to decorate it.|यह आपका घर है। फर्नीचर की दुकान से सामान खरीदकर सजाएँ।`.split("\n").map(l=>l.normalize().split("|")));D.sort((a,b)=>b[0].length-a[0].length);
+const lot=[-25,4];S.children.filter(o=>o.isMesh&&(o.position.y==2||o.position.y==5)&&Math.abs(o.position.x-lot[0])<6&&Math.abs(o.position.z-lot[1])<8).forEach(o=>S.remove(o));
+for(let i=walls.length-1;i>=0;i--)if(walls[i][2]==.7&&Math.abs(walls[i][0]-lot[0])<6&&Math.abs(walls[i][1]-lot[1])<8)walls.splice(i,1);
+function roofFor(x,z){const[c,r,t=0]=look;if(!t){add(new THREE.ConeGeometry(6,2.2,4),r,x,4.3,z).rotation.y=Math.PI/4;return}
+ box(8.6,.35,8.6,r,x,3.35,z);if(t==2){box(8,3,8,c,x,5,z);box(8.6,.35,8.6,r,x,6.65,z);[-2,2].forEach(s=>box(1.6,1.4,.15,0x223a55,x+s,5,z+4.05))}}
+function pickList(title,list){menu(title,list);$("yes").hidden=true;openAt=null}
+function chooseHome(){state="choose";fast=false;jx=jy=0;
+ pickList("কী ধরনের ঘর চান?",[["টিনের ঘর",0],["একতলা দালান",1],["দোতলা দালান",2]].map(([n,t])=>[n,()=>pickList("রং বেছে নিন",[["হলুদ",0xffd966,0xc0392b],["নীল",0x5b8fd9,0xf4f4f4],["গোলাপি",0xf29ab0,0x2e7d4f]].map(([cn,a,b])=>[cn,()=>{$("yes").hidden=false;look=[a,b,t];homeAt=lot.slice();const[x,z]=homeAt;buildHome(x,z);sign(home,x,t==2?8.5:7,z);path=[[-7,-2],[-18,-2],[-18,z+7],[x,z+7],[x,z+1]];state="auto"}]))]))}
+const last13=living;let was="";living=dt=>{last13(dt);if(was=="auto"&&state=="walk"&&!errand)talk("এটা আপনার ঘর। আসবাবের দোকান থেকে জিনিস কিনে সাজাতে পারবেন।","ঠিক আছে",()=>{});was=state};
+let decorated=true;const last14=living;living=dt=>{last14(dt);if(decorated||!homeAt||state!="walk"||carry)return;decorated=true;
+ ["খাট","টেবিল","আলমারি"].forEach(n=>{if(!things.some(t=>t.n==n)){owns[n]=true;furnish(n);things[things.length-1].set=true}});
+ const[x,z]=homeAt;box(3.4,.04,2.6,0xb03a48,x,.23,z+.2);box(2.6,.05,1.8,0xf2c94c,x,.24,z+.2);
+ [[2.4,2.3],[1,1]].forEach(([a,b])=>{box(.8,.12,.8,0x8a5a32,x+a,.75,z+b);box(.1,.6,.1,0x5b3a21,x+a,.45,z+b);box(.8,.8,.1,0x8a5a32,x+a,1.2,z+b+.4)});
+ [-1.6,1.6].forEach(s=>{box(1.3,1.2,.05,0xbfe3f2,x+s,2,z-3.82);box(.3,1.4,.08,0xd7263d,x+s-.75,2,z-3.78);box(.3,1.4,.08,0xd7263d,x+s+.75,2,z-3.78)});
+ add(new THREE.CylinderGeometry(.3,.22,.5,10),0xa0522d,x+3.3,.45,z+3.2);ball(.45,0x2f7d32,x+3.3,1.05,z+3.2);
+ ball(.25,0,x,3,z).material=new THREE.MeshBasicMaterial({color:0xfff2a8})};
+D.push(...`১ হাজার টাকা দিয়ে বাড়ি কিনুন! কাজ করে টাকা উপার্জন করুন, তারপর যেখানে বাড়ি ও জমি বিক্রি হয় সেই দোকানে যান।|Buy a house for 1000 taka! Earn money by working, then go to the house and land shop.|1000 टका में घर खरीदें! काम करके कमाएँ, फिर घर व ज़मीन की दुकान पर जाएँ।
+আসবাবপত্র দিয়ে ঘরটা সাজান। আসবাবের দোকান থেকে কিনুন।|Decorate your house. Buy from the furniture shop.|अपना घर सजाएँ। फर्नीचर की दुकान से खरीदें।
+টাকা জমা রাখুন|Deposit money|पैसे जमा करें
+আপনার লাভের টাকা উঠান|Withdraw your profit|अपना मुनाफ़ा निकालें
+লাভসহ টাকা চেক করুন|Check balance with profit|मुनाफ़े सहित बैलेंस देखें
+জমা ফেরত নিন|Take back deposit|जमा वापस लें
+জমা: |Deposit: |जमा: 
+লাভ: |Profit: |मुनाफ़ा: 
+মোট: |Total: |कुल: 
+ব্যাংক|Bank|बैंक
+সবজি|Vegetables|सब्ज़ी
+ইলিশ|Hilsa|हिल्सा
+চিংড়ি|Shrimp|झींगा
+আলু|Potato|आलू
+টমেটো|Tomato|टमाटर
+বেগুন|Brinjal|बैंगन
+মাছ|Fish|मछली
+রুই|Rohu|रोहू`.split("\n").map(l=>l.normalize().split("|")));D.sort((a,b)=>b[0].length-a[0].length);
+const ask="১ হাজার টাকা দিয়ে বাড়ি কিনুন! কাজ করে টাকা উপার্জন করুন, তারপর যেখানে বাড়ি ও জমি বিক্রি হয় সেই দোকানে যান।";
+const talk1=talk;talk=(t,l,fn)=>talk1(t.startsWith("১ হাজার")?ask:t,l,fn);
+hill.n="বাজার";hill.at=[-24,54.5];
+const bazaar=[hill,{n:"মাছ",at:[-16,54.5],items:[["ইলিশ",150,60],["রুই",100,50],["চিংড়ি",120,40]]},{n:"সবজি",at:[-8,54.5],items:[["আলু",20,15],["টমেটো",30,15],["বেগুন",25,15]]}];shops.push(bazaar[1],bazaar[2]);
+let dep=0,gain=0,cleaned=false,bt=0,remind=25,atBank=-1;
+const doors=[-51,-48,-45];
+function clean(){cleaned=true;const zone=(x,z)=>(z>-21&&z<-11&&x>.2&&x<18&&Math.abs(x-3.1)>.7)||(x>21&&x<25&&z>-26&&z<-10)||(x>-48&&x<-36&&z>-39&&z<-25)||(x>-30&&x<-3&&z>48&&z<62);
+ const keep=[target,me,porter,...crowd,...jobs.map(j=>j.p),...beg.map(b=>b.p)];
+ S.children.filter(o=>!keep.includes(o)&&zone(o.position.x,o.position.z)&&(o.position.y>.3||folk.includes(o))&&!(o.geometry&&o.geometry.parameters.radius>4)).forEach(o=>S.remove(o));
+ for(let i=walls.length-1;i>=0;i--)if(walls[i][3]==1||zone(walls[i][0],walls[i][1])&&walls[i][2]<1)walls.splice(i,1);
+ S.children.filter(o=>o.geometry&&o.geometry.parameters.radius==18&&o.position.x==-48).forEach(o=>S.remove(o));
+ add(new THREE.CylinderGeometry(7.5,18,7,32),0x6f8f3a,-48,3.5,-35);
+ box(3,.12,8,0xb58a5a,0,.08,53);box(30,.12,4,0xb58a5a,-14,.09,57.5);
+ bazaar.forEach((s,i)=>{const x=s.at[0];box(3.6,1,1.4,0x8a5a32,x,.5,52);box(4,.15,2.2,[0xd7263d,0x1f7a8c,0x006a4e][i],x,3.2,51.8);[-1.8,1.8].forEach(a=>box(.12,3.2,.12,0x5b3a21,x+a,1.6,51));[-1,0,1].forEach(o=>ball(.28,[0xe0a03a,0xc3d3de,0x5da130][i],x+o,1.25,52));person(0x457b9d,x,50.5,false);walls.push([x,52,2,.9]);sign(s.n+": "+s.items.map(k=>k[0]).join(", "),x,4.3+i%2*1.6,52)});
+ box(10,4,4,0xf4f1e6,-48,9,-37);box(10.6,.4,4.6,0xc0392b,-48,11.2,-37);walls.push([-48,-37,5.3,2.3]);
+ ["টাকা জমা রাখুন","আপনার লাভের টাকা উঠান","লাভসহ টাকা চেক করুন"].forEach((t,i)=>{box(1.6,2.6,.15,0x5b3a21,doors[i],8.3,-34.95);sign(t,doors[i],12+i*1.6,-34.8)});sign("ব্যাংক",-48,17,-37)}
+function bank(i){const give=n=>{n=Math.min(n,money);money-=n;dep+=n};
+ if(i==0)menu("টাকা জমা রাখুন",[100,500,1000].map(n=>[n+" টাকা",()=>give(n)]));
+ else if(i==1)menu("আপনার লাভের টাকা উঠান",[["লাভ: "+Math.floor(gain),()=>{const n=Math.floor(gain);money+=n;gain-=n}]]);
+ else menu("জমা: "+dep+" টাকা, লাভ: "+Math.floor(gain)+" টাকা, মোট: "+(dep+Math.floor(gain))+" টাকা",[])}
+const last15=living;living=dt=>{last15(dt);if(!cleaned&&clock>3)clean();if(!live||state!="walk")return;
+ bt+=dt;if(bt>60){bt=0;gain+=dep*.05}
+ const d=doors.findIndex(x=>dist(x,43.5)<1.5);if(d!==atBank){atBank=d;if(d>=0)bank(d)}
+ remind-=dt;if(remind<0&&$("talk").style.display!="block"){remind=45;if(!homeAt)talk(ask,"ঠিক আছে",()=>{});else if(!["খাট","টেবিল","আলমারি"].some(n=>owns[n]))talk("আসবাবপত্র দিয়ে ঘরটা সাজান। আসবাবের দোকান থেকে কিনুন।","ঠিক আছে",()=>{})}};
+D.push(...`ঘর সাজান: খাট, চেয়ার, টেবিল ও আলমারি আসবাবের দোকান থেকে কিনুন।|Decorate your house: buy a bed, chair, table and wardrobe from the furniture shop.|घर सजाएँ: फर्नीचर की दुकान से पलंग, कुर्सी, मेज़ और अलमारी खरीदें।
+চেয়ার|Chair|कुर्सी`.split("\n").map(l=>l.normalize().split("|")));D.sort((a,b)=>b[0].length-a[0].length);
+const chair="চেয়ার";shops.find(s=>s.furn).items.splice(1,0,[chair,80]);
+const furnish0=furnish;furnish=n=>{if(n!==chair)return furnish0(n);const g=thing(n,1,2);box(.9,.12,.9,0x8a5a32,0,.6,0,g);box(.9,.9,.1,0x8a5a32,0,1.1,-.4,g);[[-.35,-.35],[.35,-.35],[-.35,.35],[.35,.35]].forEach(([a,b])=>box(.1,.6,.1,0x5b3a21,a,.3,b,g))};
+const haul0=haul;haul=n=>{if(n!==chair)return haul0(n);haul0("টেবিল");carry.n=chair;hud("")};
+const talk2=talk;talk=(t,l,fn)=>talk2(t.startsWith("আসবাবপত্র দিয়ে")?"ঘর সাজান: খাট, চেয়ার, টেবিল ও আলমারি আসবাবের দোকান থেকে কিনুন।":t,l,fn);
+D.push(...`ধাপ ১: হলুদ দাগ ধরে কাজের মানুষের কাছে যান|Step 1: follow the yellow marks to a job|चरण 1: पीले निशान से काम वाले के पास जाएँ
+ধাপ ২: লাল চিহ্নে মাল পৌঁছে টাকা নিন|Step 2: deliver to the red mark and get paid|चरण 2: लाल निशान पर सामान पहुँचाकर पैसे लें
+ধাপ ৩: বাড়ির দোকানে যান|Step 3: go to the house shop|चरण 3: घर की दुकान पर जाएँ
+ধাপ ৪: আসবাবের দোকানে যান|Step 4: go to the furniture shop|चरण 4: फर्नीचर की दुकान पर जाएँ
+ধাপ ৫: পাহাড়ের ব্যাংকে যান|Step 5: go to the bank on the hill|चरण 5: पहाड़ के बैंक जाएँ
+ব্যাংক: উত্তর-পশ্চিমে, পাহাড়ে|Bank: north-west, on the hill|बैंक: उत्तर-पश्चिम, पहाड़ पर
+বাজার: দক্ষিণ-পশ্চিমে|Market: south-west|बाज़ार: दक्षिण-पश्चिम
+আসবাবের দোকান: উত্তরে|Furniture shop: north|फर्नीचर दुकान: उत्तर
+হোটেল: দক্ষিণে|Hotel: south|होटल: दक्षिण`.split("\n").map(l=>l.normalize().split("|")));D.sort((a,b)=>b[0].length-a[0].length);
+const tip=document.createElement("div");tip.className="box";tip.style.cssText="right:8px;top:calc(70px + env(safe-area-inset-top,0px));max-width:52%;font-size:14px;font-weight:700;display:none";document.body.appendChild(tip);
+const guide=add(new THREE.ConeGeometry(.45,1.4,8),0x1d6fe0,0,0,0);let aim=null,bankSeen=false,posted=false;
+function step(){if(job)return["ধাপ ২: লাল চিহ্নে মাল পৌঁছে টাকা নিন",null];const j=jobs.find(k=>!k.done);
+ if(!homeAt&&money<1000)return j&&["ধাপ ১: হলুদ দাগ ধরে কাজের মানুষের কাছে যান",j.at];
+ if(!homeAt)return["ধাপ ৩: বাড়ির দোকানে যান",[-7,4]];
+ if(!["খাট","টেবিল","আলমারি",chair].some(n=>owns[n]))return["ধাপ ৪: আসবাবের দোকানে যান",[-7,-40]];
+ return bankSeen||dep?null:["ধাপ ৫: ব্যাংকে টাকা জমা রাখুন",[-23,43.5]]}
+function posts(){posted=true;[[-4.5,-14],[4.5,28]].forEach(([x,z])=>{box(.2,6,.2,0x5b3a21,x,3,z);walls.push([x,z,.4,.4]);["ব্যাংক: উত্তর-পশ্চিমে, পাহাড়ে","বাজার: দক্ষিণ-পশ্চিমে","আসবাবের দোকান: উত্তরে","হোটেল: দক্ষিণে"].forEach((t,i)=>sign(t,x,10-i*1.55,z))})}
+const last16=living;living=dt=>{last16(dt);if(atBank>=0)bankSeen=true;if(live&&!posted)posts();
+ const s=live&&state=="walk"?step():null;tip.style.display=s?"":"none";aim=s&&s[1];if(s)tip.textContent=s[0];
+ const show=aim&&dist(...aim)>3;guide.visible=!!show;if(show){const a=Math.atan2(aim[0]-me.position.x,aim[1]-me.position.z);guide.position.set(me.position.x+Math.sin(a)*2,me.position.y+3.2,me.position.z+Math.cos(a)*2);guide.rotation.set(Math.PI/2,a,0,"YXZ")}};
+const dm2=drawMap;drawMap=function(){dm2();if(!aim)return;const P=v=>(v+90)*7/3;m.strokeStyle="#1d6fe0";m.lineWidth=.01;m.beginPath();m.moveTo(P(me.position.x),P(me.position.z));m.lineTo(P(aim[0]),P(aim[1]));m.stroke();m.fillStyle="#1d6fe0";m.beginPath();m.arc(P(aim[0]),P(aim[1]),10,0,7);m.fill()};
+D.push(...`ব্যাংক পাহাড়ে আছে|The bank is on the hill|बैंक पहाड़ पर है
+টাকা জমা রাখুন, মুনাফা পান|Deposit money and earn profit|पैसे जमा करें, मुनाफ़ा पाएँ`.split("\n").map(l=>l.normalize().split("|")));D.sort((a,b)=>b[0].length-a[0].length);
+const small=(t,x,y,z,w=3.6)=>{sign(t,x,y,z);S.children[S.children.length-1].scale.set(w,w*.19,1)};
+posts=()=>{posted=true;add(new THREE.CylinderGeometry(.6,.7,.4,24),0xd9d2c3,0,.25,-8);add(new THREE.CylinderGeometry(.45,.45,.12,24),0x2f7d32,0,.5,-8);box(.14,2.4,.14,0x5b3a21,0,1.5,-8);walls.push([0,-8,.6,.6]);small("ব্যাংক বাজারের পাশে",0,2.7,-8);small("টাকা জমা রাখুন, মুনাফা পান",0,2,-8)};
+const clean0=clean;clean=()=>{clean0();savers.forEach(p=>S.add(p));S.children.filter(o=>o.position.x==-48&&(o.position.y==9||o.position.y==11.2||o.position.y==17)||o.isSprite&&o.position.z==-34.8).forEach(o=>S.remove(o));
+ box(12,12.5,4,0xf4f1e6,-48,13.2,-37);box(12.8,.6,4.8,0xc0392b,-48,19.7,-37);
+ for(let f=0;f<4;f++){const y=8.6+f*3.1;box(12.3,.2,4.3,0xc9b98f,-48,y+1.7,-37);if(f)for(let i=-2;i<=2;i++)box(1.4,1.5,.1,0x2f5f86,-48+i*2.3,y,-34.95)}
+ [-53.5,-49.5,-46.5,-42.5].forEach(x=>box(.45,3.4,.45,0xffffff,x,8.7,-34.6));
+ small("ব্যাংক",-48,21,-37,9);["টাকা জমা রাখুন","আপনার লাভের টাকা উঠান","লাভসহ টাকা চেক করুন"].forEach((t,i)=>small(t,-51+i*3,10.2+(i%2)*.6,-34.5,2.9))};
+const savers=[...Array(8)].map((_,i)=>{const p=person([0xffffff,0x3457a6,0xd0477a,0x588157][i%4],-16,57,false);p.k=i/8;p.bag=box(.4,.45,.3,0xd9c49a,.72,.85,0,p);return p});
+const way=[[-16,56],[-20,45],[-28,20],[-48,-18],[-48,-33]];
+const last17=living;living=dt=>{last17(dt);savers.forEach((p,i)=>{let k=(p.k+clock/110)%2;const back=k>1;if(back)k=2-k;const s=k*(way.length-1),n=Math.min(way.length-2,s|0),f=s-n,a=way[n],b=way[n+1],x=a[0]+(b[0]-a[0])*f+(i%3-1)*1.2,z=a[1]+(b[1]-a[1])*f;
+ p.position.set(x,ground(x,z),z);p.rotation.y=Math.atan2(b[0]-a[0],b[1]-a[1])+(back?Math.PI:0);swing(p,clock*6+i)})};
+D.push(...`ব্যাংক বাজারের পাশে|The bank is beside the market|बैंक बाज़ार के पास है
+ধাপ ৫: ব্যাংকে টাকা জমা রাখুন|Step 5: deposit money at the bank|चरण 5: बैंक में पैसे जमा करें
+ব্যাংকে নিয়ে চলুন|Take me to the bank|मुझे बैंक ले चलें`.split("\n").map(l=>l.normalize().split("|")));D.sort((a,b)=>b[0].length-a[0].length);
+let errand=0;
+function bring(){errand=1;fast=false;const[x,z]=homeAt;path=[[0,me.position.z],[0,-2],[-18,-2],[-18,z+7],[x,z+7],[x,z+1]];state="auto"}
+function toBank(){errand=2;const[x,z]=homeAt;path=[[x,z+7],[-18,z+7],[-18,34],[-23,43.5]];atBank=-1;state="auto"}
+const onHill=(x,z)=>x>-60&&x<-35&&z>-48&&z<-21;
+const clean1=clean;clean=()=>{clean1();doors.splice(0,3,-23,-20,-17);way.splice(0,way.length,[-16,56],[-19,50],[-20,44]);setTimeout(()=>savers.forEach(p=>S.add(p)),0);
+ const zone=(x,z)=>onHill(x,z)||x>-27&&x<-13&&z>36&&z<44;
+ S.children.filter(o=>o!==me&&zone(o.position.x,o.position.z)&&o.position.y>.3&&!(o.geometry&&o.geometry.parameters.radius>4)&&!jobs.some(j=>j.p===o)).forEach(o=>S.remove(o));
+ for(let i=walls.length-1;i>=0;i--)if(zone(walls[i][0],walls[i][1]))walls.splice(i,1);
+ box(12,12,4,0xf4f1e6,-20,6,40);box(12.8,.6,4.8,0xc0392b,-20,12.3,40);walls.push([-20,40,6.3,2.3]);
+ for(let f=1;f<4;f++){box(12.3,.2,4.3,0xc9b98f,-20,f*3,40);for(let i=-2;i<=2;i++)box(1.4,1.5,.1,0x2f5f86,-20+i*2.3,f*3+1.5,42.05)}
+ small("ব্যাংক",-20,14,40,9);["টাকা জমা রাখুন","আপনার লাভের টাকা উঠান","লাভসহ টাকা চেক করুন"].forEach((t,i)=>{box(1.6,2.4,.15,0x5b3a21,-23+i*3,1.2,42.1);small(t,-23+i*3,3+(i%2)*.6,42.4,2.9)})};
+const last18=living;living=dt=>{last18(dt);if(!errand||state!="walk")return;if(errand==1){if(carry)return;errand=0;if(["খাট","টেবিল","আলমারি",chair].every(n=>things.some(t=>t.n==n))){}}else errand=0};
+D.push(...`ছেলে|Male|लड़का
+মেয়ে|Female|लड़की
+কাজী অফিস: বিবাহ করানো হয়|Kazi office: marriages|काज़ी दफ़्तर: निकाह
+বিবাহের জন্য ব্যাংকে ৩০০০ টাকা জমা লাগবে।|You need 3000 taka in the bank to marry.|निकाह के लिए बैंक में 3000 टका चाहिए।
+বিবাহ করুন|Get married|निकाह करें
+অভিনন্দন! আপনার বিবাহ সম্পন্ন হয়েছে।|Congratulations! You are married.|बधाई! आपका निकाह हो गया।`.split("\n").map(l=>l.normalize().split("|")));D.sort((a,b)=>b[0].length-a[0].length);
+let isGirl=false,married=false,spouse=null,atKazi=false;
+function girl(p,c=0xc2185b){const g=new THREE.Group();p.add(g);box(.56,.9,.18,0x1c1410,0,1.95,-.3,g);add(new THREE.CylinderGeometry(.34,.58,1.05,12),c,0,.72,0,g);box(.16,1,.05,0xf2c94c,.18,1.5,.29,g).rotation.z=.6;return g}
+function setGirl(v){isGirl=v;if(v&&!me.dress)me.dress=girl(me,0x006a4e);if(me.dress)me.dress.visible=v}
+jobs.forEach(j=>{if(["সালমা আপা","জমিলা খালা","রিনা ভাবী"].includes(j.n))girl(j.p)});crowd.forEach((p,i)=>{if(i%2)girl(p,[0xc2185b,0x7b1fa2,0xe65100][i%3])});
+function askGender(){const o=document.createElement("div");o.style.cssText=pick.style.cssText;document.body.appendChild(o);["ছেলে","মেয়ে"].forEach((t,i)=>{const c=document.createElement("button");c.textContent=t;c.style.width="200px";c.onclick=()=>{setGirl(i==1);o.remove()};o.appendChild(c)})}
+house(-36,57,0xe6e0c8);S.children.filter(o=>o.isMesh&&(o.position.y==2||o.position.y==5)&&o.position.x<-30&&o.position.x>-42&&o.position.z>52&&o.position.z<63).forEach(o=>S.remove(o));box(4,.12,4,0xb58a5a,-30.5,.09,57.5);
+setTimeout(()=>sign("কাজী অফিস: বিবাহ করানো হয়",-34,6.6,57),3500);
+const last19=living;living=dt=>{last19(dt);if(!live)return;
+ const at=state=="walk"&&dist(-30.5,57)<2;if(at!==atKazi){atKazi=at;if(at&&married&&wedDone){talk("আপনার বিবাহ হয়ে গেছে। বিবাহ একবারই হয়।","ঠিক আছে",()=>{})}else if(at&&!married){kazi()}else if(0){if(dep<3000)talk("বিবাহের জন্য ব্যাংকে ৩০০০ টাকা জমা লাগবে।","ঠিক আছে",()=>{});else talk("কাজী অফিস: বিবাহ করানো হয়","বিবাহ করুন",()=>{married=true;beep(880);setTimeout(()=>beep(1040),200);hud("");talk("অভিনন্দন! আপনার বিবাহ সম্পন্ন হয়েছে।","ঠিক আছে",()=>{})})}}
+ if(married&&!spouse){spouse=person(0xf2c94c,me.position.x+1.5,me.position.z);folk.splice(folk.indexOf(spouse),1);if(!isGirl)girl(spouse,0xd30000)}
+ if(spouse){const q=spouse.position,inHome=homeAt&&dist(...homeAt)<5,dx=me.position.x-q.x,dz=me.position.z-q.z,d=Math.hypot(dx,dz);if(d>(inHome?2.2:1.8)&&me.visible){const v=Math.min(d-1.5,14*dt)/d;q.x+=dx*v;q.z+=dz*v;spouse.rotation.y=Math.atan2(dx,dz);swing(spouse,clock*8)}else swing(spouse,0);q.y=ground(q.x,q.z)}};
+D.push(...`বিবাহ ফর্ম: পাত্রী বাছুন, ফি ১০০০ টাকা|Marriage form: choose a bride, fee 1000 taka|निकाह फ़ॉर्म: दुल्हन चुनें, फ़ीस 1000 टका
+বিবাহ ফর্ম: পাত্র বাছুন, ফি ১০০০ টাকা|Marriage form: choose a groom, fee 1000 taka|निकाह फ़ॉर्म: दूल्हा चुनें, फ़ीस 1000 टका
+ব্যাংকে ৩০০০ জমা ও হাতে ১০০০ টাকা লাগবে।|You need 3000 in the bank and 1000 in hand.|बैंक में 3000 और हाथ में 1000 चाहिए।
+সুমাইয়া|Sumaiya|सुमैया
+নুসরাত|Nusrat|नुसरत
+মিম|Mim|मिम
+রাকিব|Rakib|राकिब
+সাব্বির|Sabbir|साब्बिर
+তানভীর|Tanvir|तनवीर`.split("\n").map(l=>l.normalize().split("|")));D.sort((a,b)=>b[0].length-a[0].length);
+let mate="",tagged=false;
+function kazi(){if(dep<3000||money<1000){talk("ব্যাংকে ৩০০০ জমা ও হাতে ১০০০ টাকা লাগবে।","ঠিক আছে",()=>{});return}
+ menu(isGirl?"বিবাহ ফর্ম: পাত্র বাছুন, ফি ১০০০ টাকা":"বিবাহ ফর্ম: পাত্রী বাছুন, ফি ১০০০ টাকা",(isGirl?["রাকিব","সাব্বির","তানভীর"]:["সুমাইয়া","নুসরাত","মিম"]).map(n=>[n,()=>{if(money<1000)return;money-=1000;married=true;mate=n;beep(880);talk("অভিনন্দন! আপনার বিবাহ সম্পন্ন হয়েছে।","ঠিক আছে",()=>{})}]))}
+const last20=living;living=dt=>{last20(dt);if(spouse&&mate&&!tagged){tagged=true;sign(mate,0,0,0);const t=S.children[S.children.length-1];t.scale.set(2.4,.46,1);t.position.set(0,3.1,0);spouse.add(t)}};
+box(8,.04,108,0x55565a,0,.13,4);box(70,.04,8,0x55565a,-5,.135,-8);box(32,.04,6,0x55565a,-14,.14,57.5);
+for(let z=-46;z<=54;z+=5)if(Math.abs(z+8)>5)box(.18,.02,2,0xffffff,0,.17,z);
+S.children.filter(o=>o.isMesh&&(o.position.y==2||o.position.y==5)&&(Math.abs(o.position.z+8)<6&&o.position.x>-42&&o.position.x<28||Math.abs(o.position.z-57.5)<5&&o.position.x>-32&&o.position.x<1)).forEach(o=>S.remove(o));
+for(let i=walls.length-1;i>=0;i--){const[x,z,w]=walls[i];if(w==.7&&(Math.abs(z+8)<6&&x>-42&&x<28||Math.abs(z-57.5)<5&&x>-32&&x<1))walls.splice(i,1);else if(w==.4&&x==3.6)walls[i][0]=4.9}
+S.children.forEach(o=>{const p=o.position;if(p.x==3.6||p.x==3.1||p.x==2.6)p.x+=1.3;else if(p.x>=-5.3&&p.x<=-4.5&&stops.some(s=>Math.abs(p.z-s[1])<2))p.x-=1.2});
+document.fonts.load("700 40px 'Hind Siliguri'","ব").finally(()=>S.children.forEach(o=>{if(o.isSprite&&o.position.x==-5)o.position.x=-6.2}));
+beg.splice(1).forEach(b=>{S.remove(b.p);folk.splice(folk.indexOf(b.p),1)});
+const rag=beg[0].p;[[-.2,1.7,0x5b4a3a],[.18,1.3,0x3f3f46],[.05,1.55,0x8a6f4d]].forEach(([x,y,c])=>{box(.24,.2,.03,c,x,y,.27,rag).rotation.z=x*2});
+[-.3,-.1,.1,.3].forEach((x,i)=>add(new THREE.ConeGeometry(.09,.3+i%2*.15,4),0x8d8578,x,.9,.16,rag).rotation.x=Math.PI);box(.12,.3,.03,0xb97a56,.14,1.75,.27,rag).rotation.z=.5;
+D.push(...`এবার কিনুন: |Now buy: |अब खरीदें: 
+টাকা নেই। হলুদ দাগ ধরে কাজ নিয়ে আয় করুন|Not enough money. Follow the yellow marks and work|पैसे कम हैं। पीले निशान से काम करें`.split("\n").map(l=>l.normalize().split("|")));D.sort((a,b)=>b[0].length-a[0].length);
+const furnish1=furnish;furnish=n=>{furnish1(n);const t=things[things.length-1];if(t)t.set=true};
+const step0=step;step=()=>{if(job||!homeAt)return step0();const need=[["খাট",200],[chair,80],["টেবিল",100],["আলমারি",150]].find(([n])=>!owns[n]);if(!need)return step0();
+ const[n,p]=need;if(money<p){const j=jobs.find(k=>!k.done);return j&&["টাকা নেই। হলুদ দাগ ধরে কাজ নিয়ে আয় করুন",j.at]}return["এবার কিনুন: "+n+", "+p+" টাকা",[-7,-40]]};
+let thinned=false,banked=false;
+const last21=living;living=dt=>{last21(dt);
+ if(!thinned&&clock>4){thinned=true;[...crowd.splice(6),...savers.splice(3)].forEach(p=>{S.remove(p);folk.splice(folk.indexOf(p),1)});savers.forEach(p=>folk.splice(folk.indexOf(p),1));
+  const zone=(x,z)=>x>-30&&x<-10&&z>41&&z<53;S.children.filter(o=>o.isMesh&&(o.position.y==2||o.position.y==5)&&zone(o.position.x,o.position.z)).forEach(o=>S.remove(o));for(let i=walls.length-1;i>=0;i--)if(walls[i][2]==.7&&zone(walls[i][0],walls[i][1]))walls.splice(i,1)}
+ if(false&&state=="walk"&&!job&&!carry&&homeAt&&["খাট","টেবিল","আলমারি",chair].every(n=>things.some(t=>t.n==n))){banked=true;errand=2;const q=me.position,[x,z]=homeAt,inside=dist(x,z)<6;path=(inside?[[x,z+7],[-18,z+7],[-18,34]]:[[0,q.z],[0,46]]).concat([[-23,43.5]]);atBank=-1;state="auto"}};
+const clear=document.createElement("style");clear.textContent=".box{background:transparent!important;color:#fff!important;text-shadow:0 0 3px #000,0 0 3px #000,0 1px 3px #000}";document.head.appendChild(clear);
+pad.style.background="transparent";pad.style.color="#fff";pad.style.textShadow="0 0 3px #000,0 0 3px #000,0 1px 3px #000";
+new THREE.Sprite().geometry.parameters={};
+const clean2=clean;clean=()=>{clean2();add(new THREE.CylinderGeometry(7.5,18,7,32),0x6f8f3a,-48,3.5,-35)};
+const lanes=[[4,9.5,35,37.5],[-19,-4,-3.5,-.5],[-19.5,-16.5,-2,12.5],[-26.5,-18,9.5,12.5],[-27,-13,42.3,46],[-22,-18,44,54]];
+const roads=[[-7.6,7.6,-100,100],[-42,30,-12,-4],[-32,3,53,61],[-29,-21,0,12.5],...lanes];
+function onRoad(x,z){return inWater(x,z)||roads.some(([a,b,c,d])=>x>=a&&x<=b&&z>=c&&z<=d)}
+box(8,.03,200,0x55565a,0,.125,0);box(9,.2,6,0x8a5a32,0,.22,-52);
+lanes.forEach(([a,b,c,d])=>box(b-a,.04,d-c,0xb58a5a,(a+b)/2,.11,(c+d)/2));
+S.children.filter(o=>o.isMesh&&(o.position.y==2||o.position.y==5)&&onRoad(o.position.x,o.position.z)).forEach(o=>S.remove(o));
+for(let i=walls.length-1;i>=0;i--)if(walls[i][2]==.7&&onRoad(walls[i][0],walls[i][1]))walls.splice(i,1);
+D.push(["মুনাফা: ".normalize(),"Profit: ","मुनाफ़ा: "],["ব্যাংকে জমা: ".normalize(),"In bank: ","बैंक में जमा: "]);D.sort((a,b)=>b[0].length-a[0].length);
+const profit=document.createElement("div");profit.className="box";profit.style.cssText="left:8px;top:env(safe-area-inset-top,0px);padding:0 14px;font-size:13px;font-weight:700";document.body.appendChild(profit);$("top").style.marginTop="14px";
+const last22=living;living=dt=>{last22(dt);profit.style.display=dep||gain?"":"none";profit.textContent="ব্যাংকে জমা: ৳"+dep+"  মুনাফা: ৳"+Math.floor(gain)};
+function lane(a,b,c,d){roads.push([a,b,c,d]);box(b-a,.04,d-c,0xb58a5a,(a+b)/2,.115,(c+d)/2);S.children.filter(o=>o.isMesh&&(o.position.y==2||o.position.y==5)&&o.position.x>=a&&o.position.x<=b&&o.position.z>=c&&o.position.z<=d).forEach(o=>S.remove(o));for(let i=walls.length-1;i>=0;i--){const[x,z,w]=walls[i];if(w==.7&&x>=a&&x<=b&&z>=c&&z<=d)walls.splice(i,1)}}
+function doorLane(x,z){const d=x<0?x+3.55:x-3.55;if(x<-70)lane(-74.5,d+.5,z-1.2,z+1.2);else if(x>60)lane(7,d+.5,z-1.2,z+1.2);else if(x>41){lane(42,d+.5,z-1.2,z+1.2);lane(42,45,z-1.2,1)}else if(Math.abs(d)>7.6)lane(Math.min(d-.5,7),Math.max(d+.5,-7),z-1.2,z+1.2)}
+lane(-76,-7,-12,-4);lane(-74.5,-71.5,-22,42);lane(-30.5,-26,42.3,46);
+walls.filter(w=>w[2]==3.7&&w[0]!=-36).forEach(w=>doorLane(w[0],w[1]));
+const house0=house;house=(x,z,c,s)=>{const g=house0(x,z,c,s);doorLane(x,z);return g};
+D.push(...`রাস্তা দিয়ে যান।|Please use the road.|रास्ते से जाएँ।
+চেয়ার: বসবেন?|Chair: would you like to sit?|कुर्सी: बैठेंगे?
+টেবিল: খাবার রাখবেন নাকি খাবেন?|Table: put food on it or eat?|मेज़: खाना रखें या खाएँ?
+টেবিলে রাখুন: |Put on table: |मेज़ पर रखें: 
+টেবিলে খান: |Eat: |खाएँ: `.split("\n").map(l=>l.normalize().split("|")));D.sort((a,b)=>b[0].length-a[0].length);
+let roadT=0,atSeat=null;
+function offRoad(){if(clock>roadT){roadT=clock+2.5;toast.textContent="রাস্তা দিয়ে যান।";toast.style.display="block";toastT=2;beep(250)}return false}
+function tableMenu(tb){const p=tb.g.position,on=things.filter(t=>t.food&&Math.hypot(t.g.position.x-p.x,t.g.position.z-p.z)<1);
+ menu("টেবিল: খাবার রাখবেন নাকি খাবেন?",[...bag.map((f,i)=>["টেবিলে রাখুন: "+f.n,()=>{bag.splice(i,1);const g=thing(f.n,0,0,f);add(new THREE.CylinderGeometry(.16,.2,.4,10),0xffffff,0,.2,0,g);g.position.set(p.x-.5+on.length%3*.5,1.3,p.z);tableMenu(tb)}]),...on.map(t=>["টেবিলে খান: "+t.n,()=>{S.remove(t.g);things.splice(things.indexOf(t),1);eat(t.food.v,t.n)}]),...store.map((f,i)=>["আলমারি থেকে টেবিলে: "+f.n,()=>{store.splice(i,1);const g=thing(f.n,0,0,f);add(new THREE.CylinderGeometry(.16,.2,.4,10),0xffffff,0,.2,0,g);g.position.set(p.x-.5+on.length%3*.5,1.3,p.z);tableMenu(tb)}]),["টেবিলে বসুন",()=>{rest={m:"sit",desk:true,g:{position:{x:p.x,z:p.z+1.15},rotation:{y:Math.PI}}}}]])}
+const last23=living;living=dt=>{last23(dt);
+ const table=things.find(t=>t.n=="টেবিল");if(table)things.forEach(t=>{if(t.food&&Math.hypot(t.g.position.x-table.g.position.x,t.g.position.z-table.g.position.z)<1)t.g.position.y=1.3});
+ if(state!="walk"||rest||!homeAt)return;const seat=things.filter(t=>t.set&&(t.n==chair||t.n=="টেবিল")&&dist(t.g.position.x,t.g.position.z)<(t.n==chair?1.6:2.2)).sort((a,b)=>dist(a.g.position.x,a.g.position.z)-dist(b.g.position.x,b.g.position.z))[0]||null;
+ if(seat!==atSeat){atSeat=seat;if(seat){if(seat.n==chair)menu("চেয়ার: বসবেন?",[["বসুন",()=>rest={m:"sit",g:seat.g}]]);else tableMenu(seat)}}};
+D.push(["আলমারি থেকে টেবিলে: ".normalize(),"Wardrobe to table: ","अलमारी से मेज़ पर: "],["টেবিলে বসুন".normalize(),"Sit at the table","मेज़ पर बैठें"]);D.sort((a,b)=>b[0].length-a[0].length);
+const last24=living;living=dt=>{last24(dt);if(rest&&rest.desk)me.arms.forEach(a=>a.rotation.x=-1.25)};
+D.push(["আসবাবপত্র কেনা শেষ, ঘর সাজানো শেষ। এখন টাকা ইনকাম করে ব্যাংকে টাকা জমান।".normalize(),"Furniture shopping is complete and your house is decorated. Now earn money and save it in the bank.","फर्नीचर की खरीद पूरी, घर सज गया। अब पैसे कमाकर बैंक में जमा करें।"]);D.sort((a,b)=>b[0].length-a[0].length);
+let finished=false;
+const last25=living;living=dt=>{last25(dt);if(finished||!live||state!="walk"||carry||!["খাট",chair,"টেবিল","আলমারি"].every(n=>things.some(t=>t.n==n)))return;finished=true;
+ const d=document.createElement("div"),p=document.createElement("p"),ok=document.createElement("button");d.style.cssText="position:fixed;left:8%;right:8%;top:20%;z-index:12;background:#123b2c;color:#fff;border-radius:12px;padding:8px 14px;text-align:center;font-weight:700";p.textContent="ঘর সাজানো শেষ। আপনি এখন টাকা ব্যাংকে রাখতে পারেন।";ok.textContent="ঠিক আছে";ok.onclick=()=>{d.remove();if(state=="walk")toBank()};d.append(p,ok);document.body.appendChild(d);beep(1040)};
+D.push(...`কাজ করে আয় করুন, হলুদ দাগের দিকে যান। |Work and earn, follow the yellow marks. |काम करके कमाएँ, पीले निशान की ओर जाएँ। 
+ওইদিকে যান, লাল চিহ্ন ধরে।|Go that way, follow the red mark.|उधर जाएँ, लाल निशान के साथ।`.split("\n").map(l=>l.normalize().split("|")));D.sort((a,b)=>b[0].length-a[0].length);
+const step1=step;step=()=>{if(job||!homeAt||dep>=3000||!["খাট",chair,"টেবিল","আলমারি"].every(n=>owns[n]))return dep>=3000&&!married?["কাজী অফিস: বিবাহ করানো হয়",[-30.5,57]]:step1();
+ if(money>=1000||money>0&&money+dep>=3000)return["ব্যাংকে টাকা জমা দিয়ে আসুন",[-23,43.5]];const j=jobs.find(k=>!k.done);return j&&["কাজ করে আয় করুন",j.at]};
+let told=null;const last26=living;living=dt=>{last26(dt);if(job!==told){told=job;if(job){toast.textContent="ওইদিকে যান, লাল চিহ্ন ধরে।";toast.style.display="block";toastT=3;speak("ওইদিকে যান, লাল চিহ্ন ধরে।")}}};
+D.push(["ঘর সাজানো শেষ। আপনি এখন টাকা ব্যাংকে রাখতে পারেন।".normalize(),"Your house is ready. You can now save money in the bank.","घर सज गया। अब आप बैंक में पैसे रख सकते हैं।"]);D.sort((a,b)=>b[0].length-a[0].length);
+toBank=()=>{errand=2;fast=false;const q=me.position,[x,z]=homeAt,out=dist(x,z)<6?[[x,z+7],[-18,z+7],[-18,-2],[0,-2]]:[[0,q.z]];path=out.concat([[0,57],[-20,57],[-20,45],[-23,43.5]]);atBank=-1;state="auto"};
+const clean3=clean;clean=()=>{clean3();S.children.filter(o=>o.isMesh&&o.position.x>.2&&o.position.x<4.2&&o.position.z>-21&&o.position.z<-11&&o.position.y>.3&&o.position.y<4).forEach(o=>S.remove(o))};
+D.push(["ব্যাংকে টাকা জমা দিয়ে আসুন".normalize(),"Go and deposit money in the bank","बैंक में पैसे जमा कर आएँ"]);D.sort((a,b)=>b[0].length-a[0].length);
+const N=134,at2=i=>-100+i*1.5,cell=v=>Math.max(0,Math.min(N-1,Math.round((v+100)/1.5)));
+function route(sx,sz,tx,tz){const prev=new Int32Array(N*N).fill(-1),s=cell(sz)*N+cell(sx),q=[s];prev[s]=s;let best=s,bd=1e9;
+ for(let h=0;h<q.length&&bd>1.2;h++){const c=q[h],i=c%N,j=c/N|0,d=Math.hypot(at2(i)-tx,at2(j)-tz);if(d<bd){bd=d;best=c}
+  for(const[a,b]of[[1,0],[-1,0],[0,1],[0,-1]]){const u=i+a,v=j+b,k=v*N+u;if(u<0||v<0||u>=N||v>=N||prev[k]>=0)continue;const x=at2(u),z=at2(v);if(!roads.some(([p,r,t,w])=>x>=p&&x<=r&&z>=t&&z<=w)||blocked(x,z))continue;prev[k]=c;q.push(k)}}
+ const out=[];for(let c=best;c!==s;c=prev[c])out.push([at2(c%N),at2(c/N|0)]);return out.reverse()}
+const dotMat=new THREE.MeshBasicMaterial({color:0xffd21f}),dots=[...Array(30)].map(()=>{const d=box(.45,.06,.45,0,0,.22,0);d.material=dotMat;d.visible=false;return d});
+const way2=add(new THREE.ConeGeometry(.3,.9,8),0,0,0,0);way2.material=dotMat;way2.visible=false;arrow.material.visible=false;guide.material.visible=false;
+let road=[],routeT=0;
+const last27=living;living=dt=>{last27(dt);const goal=state=="walk"?(job?job.to:aim):null;routeT-=dt;
+ if(!goal)road=[];else if(routeT<0){routeT=.35;road=route(me.position.x,me.position.z,goal[0],goal[1]);dotMat.color.set(job?0xe0162b:0xffd21f)}
+ dots.forEach((d,i)=>{const p=road[i*2+2];d.visible=!!p;if(p)d.position.set(p[0],ground(p[0],p[1])+.22,p[1])});
+ const n=ahead(me.position.x,me.position.z);way2.visible=false&&!!n&&Math.hypot(n[0]-me.position.x,n[1]-me.position.z)>1;if(way2.visible){const a=Math.atan2(n[0]-me.position.x,n[1]-me.position.z);way2.position.set(me.position.x+Math.sin(a)*1.4,me.position.y+3,me.position.z+Math.cos(a)*1.4);way2.rotation.set(Math.PI/2,a,0,"YXZ")}};
+const dm3=drawMap;drawMap=function(){dm3();if(!road.length)return;const P=v=>(v+90)*7/3;m.strokeStyle=job?"#e0162b":"#ffd21f";m.lineWidth=7;m.beginPath();m.moveTo(P(me.position.x),P(me.position.z));road.forEach(p=>m.lineTo(P(p[0]),P(p[1])));m.stroke()};
+const weight=(x,z)=>{let w=0;for(const[a,b,c,d]of roads)if(x>=a&&x<=b&&z>=c&&z<=d){const tall=d-c>b-a,h=(tall?b-a:d-c)/2,off=Math.abs(tall?x-(a+b)/2:z-(c+d)/2),v=1+Math.min(3,Math.round(off/h*3));if(!w||v<w)w=v}return w};
+route=(sx,sz,tx,tz)=>{const cost=new Float64Array(N*N).fill(1e9),prev=new Int32Array(N*N),s=cell(sz)*N+cell(sx),buckets=[[s]];cost[s]=0;let best=s,bd=1e9;
+ for(let t=0;t<buckets.length&&bd>1.2;t++)for(const c of buckets[t]||[]){if(cost[c]!==t)continue;const i=c%N,j=c/N|0,d=Math.hypot(at2(i)-tx,at2(j)-tz);if(d<bd){bd=d;best=c}
+  for(const[a,b]of[[1,0],[-1,0],[0,1],[0,-1]]){const u=i+a,v=j+b,k=v*N+u;if(u<0||v<0||u>=N||v>=N)continue;const x=at2(u),z=at2(v),w=weight(x,z),nc=t+w;if(!w||nc>=cost[k]||blocked(x,z))continue;cost[k]=nc;prev[k]=c;(buckets[nc]||(buckets[nc]=[])).push(k)}}
+ const out=[];for(let c=best;c!==s;c=prev[c])out.push([at2(c%N),at2(c/N|0)]);return out.reverse()};
+function ahead(x,z){if(!road.length)return null;let k=0,near=1e9;road.forEach((p,i)=>{const d=Math.hypot(p[0]-x,p[1]-z);if(d<near){near=d;k=i}});let e=Math.min(k+1,road.length-1);const a=road[k],dx=Math.sign(road[e][0]-a[0]),dz=Math.sign(road[e][1]-a[1]);
+ while(e+1<road.length&&e-k<5&&Math.sign(road[e+1][0]-road[e][0])==dx&&Math.sign(road[e+1][1]-road[e][1])==dz)e++;return road[e]}
+box(.14,.14,.9,0,0,0,-.7,way2).material=dotMat;
+const look2=document.createElement("style");look2.textContent="#map:not(.big){left:12px;right:auto}#joy{left:auto;right:20px}#run,#jump{font-size:0;width:68px;height:52px;padding:0}#run::after{content:'🏃';font-size:28px}#run.on::after{content:'⏹'}#jump::after{content:'⬆';font-size:28px}";document.head.appendChild(look2);
+const last28=living;living=dt=>{last28(dt);$("run").className=fast?"on":""};
+D.push(["কাজ করে আয় করুন".normalize(),"Work and earn","काम करके कमाएँ"]);D.sort((a,b)=>b[0].length-a[0].length);
+D.push(["বাড়িতে যাচ্ছেন, ঘরে গিয়ে খাবার খান".normalize(),"Going home, eat your food there","घर जा रहे हैं, वहाँ खाना खाएँ"],["বাড়িতে বসে খাবেন?".normalize(),"Eat at home?","घर में बैठकर खाएँगे?"]);D.sort((a,b)=>b[0].length-a[0].length);
+const atHome=()=>homeAt&&Math.abs(me.position.x-homeAt[0])<3.6&&Math.abs(me.position.z-homeAt[1])<3.6;
+const step2=step;step=()=>bag.length&&homeAt&&!job&&!carry&&!atHome()?["বাড়িতে যাচ্ছেন, ঘরে গিয়ে খাবার খান",[homeAt[0],homeAt[1]+1]]:step2();
+let asked=false;const last29=living;living=dt=>{last29(dt);const here=state=="walk"&&atHome();if(!here){asked=false;return}
+ if(!asked&&bag.length&&$("talk").style.display!="block"){asked=true;menu("বাড়িতে বসে খাবেন?",bag.map(f=>[f.n,()=>{const i=bag.indexOf(f);if(i>=0){bag.splice(i,1);eat(f.v,f.n)}}]))}};
+D.push(["কোথায় যাবেন?".normalize(),"Where do you want to go?","कहाँ जाएँगे?"],["হলুদ দাগ ধরে যান: ".normalize(),"Follow the yellow marks: ","पीले निशान से जाएँ: "],["কাজ".normalize(),"Work","काम"]);D.sort((a,b)=>b[0].length-a[0].length);
+let wish=null,wasHome=false;
+const places={"কাজ":()=>{const j=jobs.find(k=>!k.done);return j&&j.at},"ব্যাংক":()=>[-23,43.5],"বাজার":()=>[-16,54.5]};
+const step3=step;step=()=>{const p=wish&&!job&&places[wish]();return p?["হলুদ দাগ ধরে যান: "+wish,p]:step3()};
+const last30=living;living=dt=>{last30(dt);if(wish){const p=places[wish]();if(job||!p||dist(...p)<2.5)wish=null}
+ if(state!="walk")return;const now=!!atHome();if(wasHome&&!now){}wasHome=now};
+D.push(...`বউকে খাবার খাওয়ান|Feed your wife|पत्नी को खाना खिलाएँ
+স্বামীকে খাবার খাওয়ান|Feed your husband|पति को खाना खिलाएँ
+জীবনসঙ্গী খুব অসুস্থ! বাঁচান|Your partner is very ill! Save them|जीवनसाथी बहुत बीमार! बचाएँ
+বিজ্ঞাপন দেখে বাঁচান|Watch an ad to save|विज्ञापन देखकर बचाएँ
+১০০ টাকায় চিকিৎসা|Treatment for 100 taka|100 टका में इलाज
+জীবনসঙ্গীর শক্তি|Partner energy|साथी की ताकत`.split("\n").map(l=>l.normalize().split("|")));D.sort((a,b)=>b[0].length-a[0].length);
+let love=100,wed=null,wedDone=false,hugT=0,outPrev=false,healT=0,lovePick=false;
+const mk=(css)=>{const d=document.createElement("div");d.style.cssText=css;document.body.appendChild(d);return d};
+const need=mk("position:fixed;left:12%;right:12%;top:calc(120px + env(safe-area-inset-top,0px));z-index:9;background:#c8243a;color:#fff;border-radius:10px;padding:6px;text-align:center;font-weight:700;display:none;pointer-events:none");
+const sick=mk("position:fixed;left:8%;right:8%;top:30%;z-index:13;background:#123b2c;color:#fff;border-radius:12px;padding:12px;text-align:center;display:none");
+const st1=document.createElement("p"),sa=document.createElement("button"),sb=document.createElement("button");st1.textContent="জীবনসঙ্গী খুব অসুস্থ! বাঁচান";sa.textContent="বিজ্ঞাপন দেখে বাঁচান";sb.textContent="১০০ টাকায় চিকিৎসা";sb.style.marginTop="8px";sick.append(st1,sa,sb);
+const heal=()=>{love=100;sick.style.display="none";state="walk";beep(880)};
+sa.onclick=()=>{healT=5;sick.style.display="none";adBox.style.display="flex"};sb.onclick=()=>{if(money>=100){money-=100;heal()}};
+const wcar=new THREE.Group();S.add(wcar);wcar.visible=false;box(2,.8,3.6,0xc8243a,0,.9,0,wcar);box(1.8,.7,1.9,0xbfe3f2,0,1.6,-.2,wcar);box(.3,.3,.3,0xffd21f,0,2.1,1,wcar);[[-.9,1.2],[.9,1.2],[-.9,-1.2],[.9,-1.2]].forEach(([x,z])=>add(new THREE.TorusGeometry(.42,.1,6,14),0x111111,x,.45,z,wcar).rotation.y=Math.PI/2);
+const rest2=(x,z)=>{const bed=things.find(t=>t.n=="খাট"),q=spouse.position,lie=Math.floor(clock/20)%2;spouse.rotation.order="YXZ";swing(spouse,0);
+ if(bed){const p=bed.g.position,a=bed.g.rotation.y,o=lie?1.1:0;spouse.rotation.set(lie?-Math.PI/2:0,a,0);q.set(p.x+Math.sin(a)*o,lie?1.35:.4,p.z+Math.cos(a)*o)}else{spouse.rotation.set(0,0,0);q.set(x-2,.2,z-2)}
+ if(!lie&&bed)spouse.legs.forEach(l=>l.rotation.x=-1.5)};
+const last31=living;living=dt=>{last31(dt);if(!live||!married||!spouse||!homeAt)return;const[x,z]=homeAt,q=spouse.position;
+ if(!wedDone&&state=="walk"&&dist(-30.5,57)<4){wedDone=true;const r=route(-30.5,57,x,z+9);wed=r.length?r:[[x,z+9]];wcar.position.set(-2,0,57);wed.unshift([-29,57]);wed.first=wed[0];spouse.position.set(-31,0,58);spouse.rotation.set(0,0,0);wcar.visible=true;state="wed";$("talk").style.display="none";horn(420,.6,.05)}
+ if(state=="wed"){const[tx,tz]=wed[0],p=wcar.position,dx=tx-p.x,dz=tz-p.z,d=Math.hypot(dx,dz),v=Math.min(1,10*dt/(d||1));p.x+=dx*v;p.z+=dz*v;if(d>.1)wcar.rotation.y=Math.atan2(dx,dz);if(wed[0]===wed.first){me.visible=spouse.visible=true}else{me.visible=spouse.visible=false;me.position.set(p.x,0,p.z)}
+  if(d<.3){wed.shift();if(!wed.length){wcar.visible=false;me.visible=spouse.visible=true;me.position.set(x,0,z+1);state="walk";horn(420,.6,.05)}}return}
+ const home=Math.abs(me.position.x-x)<3.8&&Math.abs(me.position.z-z)<3.8;
+ if(outPrev&&!home&&state=="walk"&&hugT<=0){state="hug";hugT=4.5;$("talk").style.display="none";beep(660)}outPrev=home;
+ if(state=="hug"){hugT-=dt;me.rotation.set(0,Math.PI,0);q.set(x,0,z+4.4);spouse.rotation.set(0,0,0);[me,spouse].forEach(p=>p.arms.forEach(a=>a.rotation.x=-1.45));if(hugT<=0){state="walk";[me,spouse].forEach(p=>p.arms.forEach(a=>a.rotation.x=0))}}else rest2(x,z);
+ if(state=="walk")love=Math.max(0,love-dt*.35);
+ const call=isGirl?"স্বামীকে খাবার খাওয়ান":"বউকে খাবার খাওয়ান";need.style.display=love<=10?"":"none";need.textContent=call;
+ const close=home&&dist(q.x,q.z)<3;if(!close)lovePick=false;else if(!lovePick&&bag.length&&love<90&&state=="walk"&&$("talk").style.display!="block"){lovePick=true;menu("জীবনসঙ্গীর শক্তি: "+Math.ceil(love)+"%",bag.map(f=>[f.n,()=>{const i=bag.indexOf(f);if(i>=0){bag.splice(i,1);love=Math.min(100,love+f.v);beep(700)}}]))}
+ if(love<=0&&state=="walk"){state="sick";fast=false;me.position.set(x,0,z+1.5);$("talk").style.display="none";sick.style.display="block";beep(160)}
+ if(healT>0){healT-=dt;adBox.textContent="ডেমো বিজ্ঞাপন "+Math.max(1,Math.ceil(healT));if(healT<=0){adBox.style.display="none";heal()}}};
+D.push(["জীবনসঙ্গী".normalize(),"Partner","साथी"]);D.sort((a,b)=>b[0].length-a[0].length);
+const wTxt=document.createElement("div"),wBar=document.createElement("div"),wFill=document.createElement("div");wBar.style.cssText="width:110px;height:8px;background:#8886;border-radius:4px;overflow:hidden";wFill.style.height="100%";wBar.appendChild(wFill);power.append(wTxt,wBar);
+const last32=living;living=dt=>{last32(dt);const on=married&&spouse;wTxt.style.display=wBar.style.display=on?"":"none";if(!on||!homeAt)return;
+ wTxt.textContent=(isGirl?"❤ জীবনসঙ্গী ":"❤ বউ ")+Math.ceil(love)+"%";wFill.style.width=love+"%";wFill.style.background=love<=10?"#c8243a":"#e0559a";
+ const[x,z]=homeAt,q=spouse.position,m2=me.position;
+ if(state=="hug"){const t=4.5-hugT,arms=v=>[me,spouse].forEach(p=>p.arms.forEach(a=>a.rotation.x=v));
+  if(t<1.5){const k=z+1+t/1.5*2.4;m2.set(x-.5,0,k);q.set(x+.5,0,k);me.rotation.set(0,0,0);spouse.rotation.set(0,0,0);arms(0);swing(me,clock*8);swing(spouse,clock*8)}
+  else if(t<2.7){m2.set(x,0,z+3.6);q.set(x,0,z+3);me.rotation.set(0,Math.PI,0);spouse.rotation.set(0,0,0);swing(me,0);swing(spouse,0);arms(-1.45)}
+  else{const k=(t-2.7)/1.8;m2.set(x,0,z+3.6+k*2);q.set(x,0,z+3-k*2);me.rotation.set(0,0,0);spouse.rotation.set(0,Math.PI,0);arms(0);swing(me,clock*8);swing(spouse,clock*8)}}
+ else if(rest&&!rest.desk&&rest.g===things.find(k=>k.n=="খাট")?.g){const a=rest.g.rotation.y,sx=Math.cos(a)*.55,sz=-Math.sin(a)*.55,p=rest.g.position,o=rest.m=="sit"?0:1.1;
+  m2.x=p.x+Math.sin(a)*o-sx;m2.z=p.z+Math.cos(a)*o-sz;q.set(p.x+Math.sin(a)*o+sx,m2.y,p.z+Math.cos(a)*o+sz);spouse.rotation.order="YXZ";spouse.rotation.set(rest.m=="sit"?0:-Math.PI/2,a,0);swing(spouse,0);if(rest.m=="sit")spouse.legs.forEach(l=>l.rotation.x=-1.5)}};
+D.push(["আপনার বিবাহ হয়ে গেছে। বিবাহ একবারই হয়।".normalize(),"You are already married. You can marry only once.","आपका निकाह हो चुका है। निकाह एक ही बार होता है।"]);D.sort((a,b)=>b[0].length-a[0].length);
+D.push(...`১০০০ টাকায় জীবন কিনুন|Buy life for 1000 taka|1000 टका में जीवन खरीदें
+চালের বস্তা|rice sack|चावल की बोरी
+মাল|goods|सामान
+ঝুড়ি|basket|टोकरी`.split("\n").map(l=>l.normalize().split("|")));D.sort((a,b)=>b[0].length-a[0].length);
+const items=["চালের বস্তা","মাল","ঝুড়ি","আলুর বস্তা","ওষুধের বাক্স","মাছের ঝুড়ি","ধানের বস্তা","বইয়ের বাক্স","ফলের ঝুড়ি"];
+jobs.forEach((j,i)=>{j.pay=[50,60,70,80][i%4];j.t="আমার "+items[i]+"টা পৌঁছে দেবেন? "+j.pay+" টাকা দেব।"});
+function down(){menu("শক্তি শেষ! আপনি পড়ে গেছেন।",[["১০০০ টাকায় জীবন কিনুন",()=>{if(money<1000){hud("");down();toast.textContent="টাকা নেই, আগে কাজ করুন";toast.style.display="block";toastT=2;return}$("yes").hidden=false;money-=1000;food=100;state="walk";me.rotation.x=0;beep(880)}],["বিজ্ঞাপন দেখে শক্তি নিন",()=>{$("yes").hidden=false;energyAd()}]]);$("yes").hidden=true;openAt=null}
+requestAnimationFrame(loop);
+</script>
+<script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js")</script>
+</body>
+</html>
